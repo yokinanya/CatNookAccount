@@ -2,6 +2,7 @@ name: catnook-account
 
 services:
   backend:
+    container_name: catnook-backend
     build:
       context: ./backend
     restart: unless-stopped
@@ -17,6 +18,7 @@ services:
       - catnook-net
 
   ip-geo-service:
+    container_name: catnook-ip-geo-service
     build:
       context: ./ip-geo-service
     restart: unless-stopped
@@ -34,6 +36,7 @@ services:
       - catnook-net
 
   frontend:
+    container_name: catnook-frontend
     profiles:
       - frontend-container
     build:
