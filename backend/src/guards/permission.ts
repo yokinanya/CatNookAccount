@@ -1,6 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { db } from '../services/mysql';
+import { db } from '../services/postgres';
 
 @Injectable()
 export class CheckAuthGuard
@@ -30,10 +30,12 @@ export class isAdmin extends CheckAuthGuard implements CanActivate {
     if (!(await isAuthenticated)) {
       return false;
     }
-    const [r] = await db.query('select role from user where id=?', [
-      session.uid,
-    ]);
-    if (r.role === 'admin') {
+    const { rows } = await db.query<{ role?: string }>(
+      'select role from "user" where id = $1',
+      [session.uid],
+    );
+    const r = rows[0];
+    if (r?.role === 'admin') {
       return true;
     }
 

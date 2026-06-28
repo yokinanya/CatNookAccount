@@ -5,14 +5,16 @@
   "author": "Lazy",
   "private": false,
   "license": "Apache-2.0",
+  "packageManager": "pnpm@11.1.3",
   "scripts": {
-    "build": "nest build --webpack",
+    "build": "nest build --builder webpack",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
-    "dev": "nest start",
-    "start:dev": "nest start --watch",
-    "start:debug": "nest start --debug --watch",
+    "dev": "nest start --builder webpack --watch",
+    "start:dev": "nest start --builder webpack --watch",
+    "start:debug": "nest start --builder webpack --debug --watch",
     "start:prod": "node dist/main",
+    "set-admin": "node scripts/set-admin.cjs",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -22,8 +24,8 @@
   },
   "dependencies": {
     "@mikro-orm/core": "^6.6.2",
-    "@mikro-orm/mariadb": "^6.6.2",
     "@mikro-orm/nestjs": "^6.1.1",
+    "@mikro-orm/postgresql": "^6.6.15",
     "@nestjs/common": "^10.0.0",
     "@nestjs/core": "^10.0.0",
     "@nestjs/mapped-types": "^2.1.0",
@@ -47,8 +49,8 @@
     "express-useragent": "^1.0.15",
     "fs-extra": "^11.2.0",
     "handlebars": "^4.7.8",
+    "jose": "4.15.9",
     "log4js": "^6.9.1",
-    "mariadb": "^3.2.3",
     "mjml": "^4.15.3",
     "nest-winston": "^1.10.2",
     "nestjs-rate-limiter": "^3.1.0",
@@ -56,9 +58,9 @@
     "nodemailer": "^6.9.8",
     "nodemailer-smtp-transport": "^2.7.4",
     "passport": "^0.7.0",
+    "pg": "^8.22.0",
     "reflect-metadata": "^0.1.13",
     "rxjs": "^7.8.1",
-    "ts-ip2region2": "^1.2.0",
     "uuid": "^9.0.1",
     "winston": "^3.17.0",
     "winston-daily-rotate-file": "^5.0.0"
@@ -71,6 +73,7 @@
     "@types/express-useragent": "^1.0.5",
     "@types/jest": "^29.5.2",
     "@types/node": "^20.3.1",
+    "@types/pg": "^8.20.0",
     "@types/supertest": "^2.0.12",
     "@typescript-eslint/eslint-plugin": "^6.0.0",
     "@typescript-eslint/parser": "^6.0.0",
@@ -101,6 +104,10 @@
     "collectCoverageFrom": [
       "**/*.(t|j)s"
     ],
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/$1",
+      "^src/(.*)$": "<rootDir>/$1"
+    },
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"
   }

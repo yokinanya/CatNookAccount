@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRouteHash, useRouteQuery } from '@vueuse/router'
 import router from '@/router'
 import { indexStore } from '@/stores'
@@ -15,6 +15,10 @@ const { isLogin, showMsg } = indexStore()
 const client_id = useRouteQuery('client_id')
 const response_type = useRouteQuery('response_type')
 const redirect_uri = useRouteQuery('redirect_uri')
+const scope = useRouteQuery('scope')
+const nonce = useRouteQuery('nonce')
+const codeChallenge = useRouteQuery('code_challenge')
+const codeChallengeMethod = useRouteQuery('code_challenge_method')
 const urlHash = useRouteHash()
 const state2 = useRouteQuery('state')
 const checked = ref(false)
@@ -25,7 +29,48 @@ const clientInfo = ref<{
   id: number
   createdAt: Date
   name: string
+  logoUri?: string
+  clientUri?: string
+  allowedScopes?: string
 }>()
+
+const queryString = (value: unknown) => {
+  const firstValue = Array.isArray(value) ? value[0] : value
+  return typeof firstValue === 'string' ? firstValue.trim() : ''
+}
+
+const clientIdValue = computed(() => queryString(client_id.value))
+const responseTypeValue = computed(() => queryString(response_type.value) || 'code')
+const redirectUriValue = computed(() => queryString(redirect_uri.value))
+const scopeValue = computed(() => queryString(scope.value))
+const stateValue = computed(() => queryString(state2.value))
+const nonceValue = computed(() => queryString(nonce.value))
+const codeChallengeValue = computed(() => queryString(codeChallenge.value))
+const codeChallengeMethodValue = computed(() => queryString(codeChallengeMethod.value))
+
+const scopeMap: Record<string, { title: string; icon: string }> = {
+  openid: { title: '登录身份标识', icon: 'mdi-card-account-details-outline' },
+  profile: { title: '基础资料', icon: 'mdi-account-circle-outline' },
+  email: { title: '邮箱地址', icon: 'mdi-email-outline' }
+}
+
+const requestedScopes = computed(() =>
+  scopeValue.value
+    .split(/\s+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+)
+
+const permissionItems = computed(() => {
+  if (requestedScopes.value.length === 0) {
+    return [{ title: '基础 OAuth2 授权', icon: 'mdi-key-variant' }]
+  }
+
+  return requestedScopes.value.map((item) => ({
+    title: scopeMap[item]?.title ?? item,
+    icon: scopeMap[item]?.icon ?? 'mdi-shield-key-outline'
+  }))
+})
 
 const toErr = (msg: string, img = '044.png') => {
   emit('update', 'image', img)
@@ -43,16 +88,16 @@ const checkQuery = () => {
       query: { redirect: thisUrl }
     })
   }
-  if (!client_id.value) return toErr('无效的客户端 ID')
-  if (response_type.value !== 'code') return toErr('不支持的响应类型')
-  if (!redirect_uri.value) return toErr('无效的重定向 Url')
+  if (!clientIdValue.value) return toErr('无效的客户端 ID')
+  if (responseTypeValue.value !== 'code') return toErr('不支持的响应类型')
+  if (!redirectUriValue.value) return toErr('无效的重定向 Url')
   checked.value = true
   init()
 }
 
 const init = async () => {
   cardLoading.value = true
-  const { msg, data } = await getOAuth2AppInfoApi(client_id.value as string)
+  const { msg, data } = await getOAuth2AppInfoApi(clientIdValue.value)
   if (data) clientInfo.value = data
   else toErr(msg)
 
@@ -61,20 +106,29 @@ const init = async () => {
 
 const authorize = async () => {
   btnLoading.value = true
-  const _ru = (redirect_uri.value as string) ?? ''
+  const _ru = redirectUriValue.value
   const _uh = (urlHash.value as string) ?? ''
-  const rU = encodeURIComponent(_ru + _uh)
   try {
-    const { data } = await getCodeApi(client_id.value as string, state2.value as string, rU)
+    const { data } = await getCodeApi({
+      client_id: clientIdValue.value,
+      state: stateValue.value || undefined,
+      redirect_uri: _ru,
+      scope: scopeValue.value || undefined,
+      nonce: nonceValue.value || undefined,
+      code_challenge: codeChallengeValue.value || undefined,
+      code_challenge_method: codeChallengeMethodValue.value || undefined
+    })
     const { code, state } = data
-    if (state !== state2.value) {
+    if (stateValue.value && state !== stateValue.value) {
       btnLoading.value = false
       return showMsg('state 不匹配，可能遭受到了攻击', 'red')
     }
     emit('update', 'image', '086.png')
     ok.value = false
     setTimeout(() => {
-      window.location.href = _ru + _uh + '?code=' + code + '&state=' + state
+      const separator = _ru.includes('?') ? '&' : '?'
+      const stateQuery = state ? '&state=' + encodeURIComponent(state) : ''
+      window.location.href = _ru + separator + 'code=' + encodeURIComponent(code) + stateQuery + _uh
     }, 2000)
   } finally {
     btnLoading.value = false
@@ -132,10 +186,13 @@ onUnmounted(() => emit('reset'))
         <v-card-title class="text-body-1"> 授权信息 </v-card-title>
         <v-card-text class="pb-0">
           <v-list density="compact" base-color="orange-darken-2">
-            <v-list-item title="UID" prepend-icon="mdi-id-card"> </v-list-item>
-            <v-list-item title="用户名" prepend-icon="mdi-account-circle-outline"> </v-list-item>
-            <v-list-item title="邮箱" prepend-icon="mdi-email-outline"> </v-list-item>
-            <v-list-item title="注册时间" prepend-icon="mdi-clock-time-four-outline"> </v-list-item>
+            <v-list-item
+              v-for="item in permissionItems"
+              :key="item.title"
+              :title="item.title"
+              :prepend-icon="item.icon"
+            >
+            </v-list-item>
           </v-list>
         </v-card-text>
       </v-card>

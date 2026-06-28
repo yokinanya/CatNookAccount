@@ -11,7 +11,7 @@ import {
   isEmail,
   uint8ArrayToBase64,
   validatePassword,
-} from 'src/utils';
+} from 'src/Utils';
 import { AuthService as AuthServices } from 'src/modules/auth/auth.service';
 import {
   // Registration

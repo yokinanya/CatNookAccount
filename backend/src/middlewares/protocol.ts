@@ -1,6 +1,6 @@
 import { Injectable, NestMiddleware, Logger } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
-import { db } from 'src/services/mysql';
+import { db } from 'src/services/postgres';
 import config from 'src/services/config';
 
 // 全局跨域中间件
@@ -11,7 +11,7 @@ export function GlobalHeaders(req: Request, res: Response, next: NextFunction) {
     'Access-Control-Allow-Headers',
     'Content-Type, X-Requested-With, Origin, Accept, Authorization',
   );
-  res.header('X-Powered-By', 'https://lazy.ink');
+  res.header('X-Powered-By', 'CatNook Account');
 
   const ip = config.isCdn
     ? (req.headers['x-forwarded-for'] as string).split(',')[0]
@@ -28,7 +28,7 @@ export class dbConnect implements NestMiddleware {
   async use(req: Request, res: Response, next: NextFunction) {
     let conn;
     try {
-      conn = await db.getConnection();
+      conn = await db.connect();
     } catch (err) {
       Logger.error('数据库连接出错：' + err.message);
       throw new Error(':(');

@@ -1,9 +1,12 @@
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { indexStore } from '@/stores'
+import { brandAssetUrl } from '@/utils'
 const { progressLinear } = indexStore()
 
+const route = useRoute()
 const { xs } = useDisplay()
 const option = ref({
   title: '',
@@ -17,6 +20,10 @@ const reset = () =>
     title: '',
     image: ''
   })
+
+const pageImage = computed(() => option.value.image || route.meta.image)
+const pageImageUrl = computed(() => brandAssetUrl(pageImage.value))
+const pageTitle = computed(() => option.value.title || route.meta.title)
 </script>
 
 <template>
@@ -40,11 +47,11 @@ const reset = () =>
           >
             <v-card-text class="text-center">
               <v-avatar
-                :image="`https://cdn.imlazy.ink:233/img/%E8%A1%A8%E6%83%85%E5%8C%85/%E7%8C%AB%E7%BE%BD%E9%9B%AB/${option.image || $route.meta.image}`"
+                :image="pageImageUrl"
                 :size="xs ? '55vw' : '100%'"
                 rounded="0"
               ></v-avatar>
-              <p class="mt-4 my-3 text-h5 text-primary">{{ option.title || $route.meta.title }}</p>
+              <p class="mt-4 my-3 text-h5 text-primary">{{ pageTitle }}</p>
               <div v-if="!xs" class="d-flex flex-wrap justify-center ga-3">
                 <v-btn color="primary" variant="tonal" prepend-icon="mdi-home-outline" block to="/"
                   >返回首页</v-btn
@@ -73,27 +80,4 @@ const reset = () =>
       </v-row>
     </v-col>
   </v-row>
-  <!-- <v-row class="h-100" justify="center" align="center" no-gutters>
-    <v-col xl="3" md="4" sm="6" xs="12" align-self="center">
-      <v-card>
-        <v-btn prepend-icon="mdi-arrow-left" color="primary" variant="text" @click="$router.back()">
-          上一页
-        </v-btn>
-        <v-card-title align="center">
-          <v-img
-            :width="200"
-            :src="`https://cdn.imlazy.ink:233/img/%E8%A1%A8%E6%83%85%E5%8C%85/%E7%8C%AB%E7%BE%BD%E9%9B%AB/${option.image || $route.meta.image}`"
-          />
-          <div class="my-4 text-h5 text-primary">{{ option.title || $route.meta.title }}</div>
-        </v-card-title>
-        <v-card-text>
-          <RouterView v-slot="{ Component }">
-            <v-slide-x-transition leave-absolute>
-              <component :is="Component" @update="update" @reset="reset" />
-            </v-slide-x-transition>
-          </RouterView>
-        </v-card-text>
-      </v-card>
-    </v-col>
-  </v-row> -->
 </template>

@@ -75,7 +75,9 @@ export const validatePassword = (passwd: string) => {
 export async function emailTemplate(type: string, v: string) {
   const file = `template/email/${type}.mjml`;
   const template = Handlebars.compile(await fs.readFile(file, 'utf8'));
-  const output = mjml2html(template({ v, year: new Date().getFullYear() }));
+  const output = await mjml2html(
+    template({ v, year: new Date().getFullYear() }),
+  );
   return output.html;
 }
 

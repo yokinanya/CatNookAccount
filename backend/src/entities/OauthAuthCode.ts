@@ -14,6 +14,24 @@ export class OauthAuthCode {
   @Property({ type: 'text', nullable: true })
   scopes?: string;
 
+  @Property({ type: 'text', nullable: true, fieldName: 'redirectUri' })
+  redirectUri?: string;
+
+  @Property({ type: 'text', nullable: true })
+  nonce?: string;
+
+  @Property({ type: 'text', nullable: true, fieldName: 'codeChallenge' })
+  codeChallenge?: string;
+
+  @Property({ length: 16, nullable: true, fieldName: 'codeChallengeMethod' })
+  codeChallengeMethod?: string;
+
+  @Property({ nullable: true, fieldName: 'authTime' })
+  authTime?: Date;
+
+  @Property({ nullable: true, fieldName: 'usedAt' })
+  usedAt?: Date;
+
   @Property({ nullable: true, fieldName: 'expiredAt' })
   expiredAt?: Date;
 }

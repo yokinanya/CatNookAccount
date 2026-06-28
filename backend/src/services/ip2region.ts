@@ -1,63 +1,59 @@
-import { Ip2Region } from 'ts-ip2region2';
+import { Logger } from '@nestjs/common';
+import axios from 'axios';
+import config from './config';
+
+interface IpGeoLookupResponse {
+  ip: string;
+  countryCode?: string;
+  countryName?: string;
+  region?: string;
+  city?: string;
+  source: string;
+}
 
 export class Ip2RegionService {
-  private static instance: Ip2RegionService;
-  private readonly v4Searcher: Ip2Region;
-  private readonly v6Searcher: Ip2Region;
+  private static readonly logger = new Logger(Ip2RegionService.name);
 
-  private constructor() {
-    this.v4Searcher = new Ip2Region({
-      cachePolicy: 'vectorIndex',
-      ipVersion: 'v4',
-    });
-    this.v6Searcher = new Ip2Region({
-      cachePolicy: 'vectorIndex',
-      ipVersion: 'v6',
-    });
-  }
+  static async search(ip: string, country?: string | string[]) {
+    const fallback = this.cloudflareCountry(country);
+    const serviceUrl = config.ipGeo?.serviceUrl?.trim();
 
-  static getInstance(): Ip2RegionService {
-    if (!Ip2RegionService.instance) {
-      Ip2RegionService.instance = new Ip2RegionService();
+    if (!serviceUrl) {
+      return fallback || 'Unknown';
     }
-    return Ip2RegionService.instance;
-  }
-
-  static isV4(ip: string) {
-    return ip.split('.').length === 4;
-  }
-
-  private static formatIpInfo(ipInfo: string): string {
-    if (!ipInfo) return 'Unknown';
-
-    const parts = ipInfo.split('|');
-
-    // 如果只有第一部分有值，后面都是0，则只返回第一部分
-    if (
-      parts.length >= 4 &&
-      parts[1] === '0' &&
-      parts[2] === '0' &&
-      parts[3] === '0'
-    ) {
-      return parts[0];
-    }
-
-    // 否则返回所有非0部分，用-连接
-    const nonZeroParts = parts.filter((part) => part !== '0' && part !== '');
-    return nonZeroParts.join('-');
-  }
-
-  static search(ip: string) {
-    const instance = Ip2RegionService.getInstance();
-    const searcher = Ip2RegionService.isV4(ip)
-      ? instance.v4Searcher
-      : instance.v6Searcher;
 
     try {
-      const { region } = searcher.search(ip);
-      return Ip2RegionService.formatIpInfo(region);
-    } catch {
-      return 'Unknown';
+      const response = await axios.get<IpGeoLookupResponse>(
+        `${serviceUrl.replace(/\/$/, '')}/lookup`,
+        {
+          params: { ip },
+          timeout: Number(config.ipGeo?.timeout || 800),
+        },
+      );
+      return this.formatLocation(response.data) || fallback || 'Unknown';
+    } catch (error) {
+      this.logger.warn(`IP Geo 服务查询失败，已使用降级结果: ${String(error)}`);
+      return fallback || 'Unknown';
     }
+  }
+
+  private static cloudflareCountry(country?: string | string[]) {
+    const normalizedCountry = Array.isArray(country) ? country[0] : country;
+    if (normalizedCountry && normalizedCountry !== 'XX') {
+      return normalizedCountry.toUpperCase();
+    }
+
+    return '';
+  }
+
+  private static formatLocation(result: IpGeoLookupResponse) {
+    const parts: string[] = [];
+    const country = result.countryName || result.countryCode;
+
+    if (country) parts.push(country);
+    if (result.region && result.region !== country) parts.push(result.region);
+    if (result.city && result.city !== result.region) parts.push(result.city);
+
+    return parts.join('-');
   }
 }

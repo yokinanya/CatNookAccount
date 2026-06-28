@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { SiteController } from './site.controller';
+import { SiteService } from './site.service';
 
 describe('SiteController', () => {
   let controller: SiteController;
@@ -7,6 +8,15 @@ describe('SiteController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [SiteController],
+      providers: [
+        {
+          provide: SiteService,
+          useValue: {
+            options: jest.fn(),
+            putOptions: jest.fn(),
+          },
+        },
+      ],
     }).compile();
 
     controller = module.get<SiteController>(SiteController);

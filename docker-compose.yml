@@ -1,0 +1,50 @@
+name: catnook-account
+
+services:
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_BIND:-127.0.0.1:1239}:1239"
+    volumes:
+      - ./deploy/backend/config.json:/app/config.json
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - ip-geo-service
+    networks:
+      - catnook-net
+
+  ip-geo-service:
+    build:
+      context: ./ip-geo-service
+    restart: unless-stopped
+    environment:
+      IP_GEO_ADDR: ":8080"
+      IP2REGION_V4_XDB: /app/data/ip2region_v4.xdb
+      IP2REGION_V6_XDB: /app/data/ip2region_v6.xdb
+      IP2REGION_CACHE: vectorIndex
+      IP2REGION_WORKERS: "20"
+      GEOLITE2_CITY_MMDB: /app/data/GeoLite2-City.mmdb
+      GEOLITE2_ASN_MMDB: /app/data/GeoLite2-ASN.mmdb
+    volumes:
+      - ./ip-geo-service/data:/app/data:ro
+    networks:
+      - catnook-net
+
+  frontend:
+    profiles:
+      - frontend-container
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1:1240}:80"
+    networks:
+      - catnook-net
+
+networks:
+  catnook-net:
+    external: true
+    name: ${APP_NETWORK:-catnook-net}

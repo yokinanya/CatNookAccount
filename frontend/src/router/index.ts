@@ -119,7 +119,7 @@ const router = createRouter({
           path: 'authorize',
           name: 'authorize',
           meta: {
-            title: 'Nyancy OAuth2 授权',
+            title: 'CatNook OAuth2 授权',
             image: '072.png'
           },
           component: () => import('../views/oauth2/Authorize.vue')
@@ -261,7 +261,7 @@ router.beforeEach((to, from, next) => {
     })
   }
 
-  document.title = (to.meta.title || '首页') + ' - Nyancy Account'
+  document.title = (to.meta.title || '首页') + ' - CatNook Account'
 
   next()
 })

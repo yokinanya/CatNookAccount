@@ -17,7 +17,13 @@ export class GlobalResponseInterceptor implements NestInterceptor {
   }
 
   // OAuth2 接口不进行格式化
-  private readonly ignoredRoutes = [`/${GLOBAL_PREFIX}/oauth2/token`];
+  private readonly ignoredRoutes = [
+    `/${GLOBAL_PREFIX}/oauth2/token`,
+    `/${GLOBAL_PREFIX}/oauth2/revoke`,
+    `/${GLOBAL_PREFIX}/oauth2/userinfo`,
+    '/.well-known/openid-configuration',
+    '/.well-known/jwks.json',
+  ];
 
   intercept(context: ExecutionContext, next: CallHandler) {
     const ctx = context.switchToHttp();

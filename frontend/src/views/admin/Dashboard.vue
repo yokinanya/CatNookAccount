@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ref, onMounted } from 'vue'
 import { indexStore } from '@/stores'
+import { brandAssetUrl } from '@/utils'
 import { useElementSize } from '@vueuse/core'
 import { getStatisticApi } from '@/apis/site'
 const { appTheme } = indexStore()
@@ -83,11 +84,11 @@ onMounted(async () => {
       <v-col cols="12" xs="12" sm="12" md="4">
         <v-card variant="outlined" :disabled="loading">
           <v-img
-            src="https://api.imlazy.ink/img/"
+            :src="brandAssetUrl('058.png')"
             loading="lazy"
             cover
             :height="c1_h"
-            alt="Random image"
+            alt="CatNook Account"
           ></v-img>
         </v-card>
       </v-col>

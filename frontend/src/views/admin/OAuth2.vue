@@ -16,7 +16,9 @@ const headers = ref([
   { key: 'userId', title: '用户ID', width: '110px' },
   { key: 'name', title: '应用名称', width: '180px' },
   { key: 'secret', title: '客户端 Secret', width: '120px' },
-  { key: 'redirect', title: '回调地址', width: '200px' },
+  { key: 'redirectUris', title: '回调地址', width: '220px' },
+  { key: 'allowedScopes', title: '授权范围', width: '180px' },
+  { key: 'requirePkce', title: 'PKCE', width: '100px' },
   { key: 'createdAt', title: '创建时间', width: '150px' },
   { key: 'updatedAt', title: '最后更新', width: '150px' },
   { key: 'operate', title: '操作', sortable: false, width: '160px' }
@@ -27,6 +29,21 @@ const totalItems = ref(10)
 const currentPage = ref(1)
 const _sortBy = ref<Array<{ key: string; order: string }>>([{ key: 'id', order: 'asc' }])
 const loading = ref(false)
+
+const listItems = (value?: string, fallback?: string) => {
+  const source = value || fallback || ''
+  if (!source) return []
+  try {
+    const parsed = JSON.parse(source)
+    if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean)
+  } catch (e) {
+    return source
+      .split(/[\n,\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+  }
+  return []
+}
 
 // 获取数据
 const loadItems = _.throttle(
@@ -128,14 +145,37 @@ const toDelete = async (item: OAuth2ClientInfo) => {
               </template>
             </CopyTool>
           </template>
-          <template v-slot:[`item.redirect`]="{ item }">
-            <CopyTool :text="item.redirect">
-              <template #default="{ copy, style, act }">
-                <span v-bind="act" @click="copy" :style="style" class="truncate d-block">{{
-                  item.redirect
-                }}</span>
-              </template>
-            </CopyTool>
+          <template v-slot:[`item.redirectUris`]="{ item }">
+            <div class="d-flex flex-wrap ga-1">
+              <CopyTool
+                v-for="redirectUri in listItems(item.redirectUris, item.redirect)"
+                :key="redirectUri"
+                :text="redirectUri"
+              >
+                <template #default="{ copy, style, act }">
+                  <v-chip v-bind="act" @click="copy" :style="style" size="small" variant="tonal">
+                    {{ redirectUri }}
+                  </v-chip>
+                </template>
+              </CopyTool>
+            </div>
+          </template>
+          <template v-slot:[`item.allowedScopes`]="{ item }">
+            <div class="d-flex flex-wrap ga-1">
+              <v-chip
+                v-for="scope in listItems(item.allowedScopes, 'openid profile email')"
+                :key="scope"
+                size="small"
+                variant="tonal"
+              >
+                {{ scope }}
+              </v-chip>
+            </div>
+          </template>
+          <template v-slot:[`item.requirePkce`]="{ item }">
+            <v-chip size="small" :color="item.requirePkce ? 'primary' : 'default'">
+              {{ item.requirePkce ? 'S256' : '可选' }}
+            </v-chip>
           </template>
           <template v-slot:[`item.createdAt`]="{ item }">
             {{ new Date(item.createdAt).toLocaleString() }}

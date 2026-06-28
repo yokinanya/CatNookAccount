@@ -7,8 +7,13 @@ import {
   OAuth2ClientLowInfoRes,
   OAuth2StateRes,
   OAuth2AppsRes,
-  AdminEditOauthClient
+  AdminEditOauthClient,
+  OAuth2AuthorizeParams,
+  OAuth2AuthorizationInfo,
+  OAuth2AuthorizationInfoRes,
+  OidcProviderMetadata
 } from '@/types'
+import axios_ from 'axios'
 import { axios } from '@/utils/request'
 
 // 请求地址前缀
@@ -16,10 +21,37 @@ const baseURL = '/oauth2'
 const userURL = baseURL + '/user'
 const adminURL = baseURL + '/admin'
 
+// 获取 OIDC Provider 元数据
+export const getOidcProviderMetadataApi = async () => {
+  const { data } = await axios_.get<OidcProviderMetadata>('/.well-known/openid-configuration', {
+    timeout: 5000
+  })
+  return data
+}
+
 // 获取我的 OAuth2 应用列表
 export const getMyOAuth2AppsApi = async () => {
   const { data }: { data: OAuth2ClientInfoRes } = await axios.get(
     userURL + '/clients?t_=' + Date.now()
+  )
+  return data
+}
+
+// 获取我授权过的 OAuth2/OIDC 应用
+export const getMyOAuth2AuthorizationsApi = async () => {
+  const { data }: { data: OAuth2AuthorizationInfoRes } = await axios.get(
+    userURL + '/authorizations?t_=' + Date.now()
+  )
+  return data
+}
+
+// 撤销我授权过的 OAuth2/OIDC 应用
+export const revokeMyOAuth2AuthorizationApi = async (formData: OAuth2AuthorizationInfo) => {
+  const { data }: { data: NyaResponse } = await axios.delete(
+    userURL + '/authorization?t_=' + Date.now(),
+    {
+      data: { id: formData.id }
+    }
   )
   return data
 }
@@ -63,10 +95,13 @@ export const getOAuth2AppInfoApi = async (client_id: string) => {
 }
 
 // 获取 code
-export const getCodeApi = async (client_id: string, state: string, redirect_uri: string) => {
-  const { data }: { data: OAuth2StateRes } = await axios.post(
-    `${baseURL}/authorize/?client_id=${client_id}&response_type=code&scope=&state=${state ?? ''}&redirect_uri=${redirect_uri}`
-  )
+export const getCodeApi = async (params: OAuth2AuthorizeParams) => {
+  const { data }: { data: OAuth2StateRes } = await axios.post(`${baseURL}/authorize/`, null, {
+    params: {
+      ...params,
+      response_type: 'code'
+    }
+  })
   return data
 }
 

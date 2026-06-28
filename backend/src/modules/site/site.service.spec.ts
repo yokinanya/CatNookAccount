@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { EntityManager } from '@mikro-orm/core';
 import { SiteService } from './site.service';
 
 describe('SiteService', () => {
@@ -6,7 +7,7 @@ describe('SiteService', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [SiteService],
+      providers: [SiteService, { provide: EntityManager, useValue: {} }],
     }).compile();
 
     service = module.get<SiteService>(SiteService);

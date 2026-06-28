@@ -14,6 +14,12 @@ export class OauthAccessToken {
   @Property({ type: 'text', nullable: true })
   scopes?: string;
 
+  @Property({ length: 64, default: 'Bearer', fieldName: 'tokenType' })
+  tokenType!: string;
+
+  @Property({ nullable: true, fieldName: 'revokedAt' })
+  revokedAt?: Date;
+
   @Property({ nullable: true, fieldName: 'createdAt' })
   createdAt?: Date;
 

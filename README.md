@@ -1,12 +1,12 @@
 <p align="center">
-  <a href="https://lazy.ink/" target="blank"><img src="https://cdn.imlazy.ink:233/img/%E8%A1%A8%E6%83%85%E5%8C%85/%E7%8C%AB%E7%BE%BD%E9%9B%AB/023.png" width="200" alt="Logo" /></a>
+  <img src="https://s3.yokina.moe/previews/miya/miya_mi_cat/0418f3a8039b0964-240.webp" width="200" alt="Logo" />
 </p>
 
-<h1 align="center">Nyancy Account</h1>
+<h1 align="center">CatNook Account</h1>
 
 <p align="center">
-  <a href="https://github.com/Nyancy-Org/NyancyAccount/blob/main/LICENSE">
-    <img alt="GitHub" src="https://img.shields.io/github/license/Nyancy-Org/NyancyAccount?style=flat-square"/>
+  <a href="./LICENSE">
+    <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square"/>
   </a>
   <a href="https://www.npmjs.com">
     <img alt="Static Badge" src="https://img.shields.io/badge/npm-v10.5.0-blue?style=flat-square" />
@@ -18,31 +18,47 @@
 
 ## 项目介绍
 
-这是一个提供基于 OAuth2.0 标准协议的账号快捷登录服务平台，可以帮助开发者快速实现账号快捷登录功能。
+这是一个提供基于 OAuth2.0 / OIDC 标准协议的账号快捷登录服务平台，可以帮助开发者快速实现账号快捷登录功能。
 
-- 图标及形象来自画师[甘城なつき](https://www.pixiv.net/users/3036679)笔下的猫羽雫
+- 图标、页面插图和表情形象主要来自 [猫猫冲表情站](https://stickers.catnook.zip/) 收录资源，相关版权归原作者所有：
+  - [喵田弥夜](https://space.bilibili.com/846180)
+  - [桃井最中](https://space.bilibili.com/692437895)
 
 ### 官方网站
 
-[https://account.lazy.ink/](https://account.lazy.ink)
+待更新。
 
 ## 使用文档
 
-正在新建文件夹
+- [OIDC 配置说明](./docs/oidc-config.md)
+- [部署说明](./docs/deployment.md)
+
+## 数据库
+
+后端使用 PostgreSQL。首次部署只需要创建空库并导入表结构，不迁移旧数据：
+
+```bash
+createdb nyancy_account
+psql -d nyancy_account -f backend/sql/nya_normal.sql
+```
+
+然后在 `backend/config.json` 中配置 `database.host`、`database.port`、`database.user`、`database.password` 和 `database.database`。
+
+创建首个用户后，可以把指定 uid 配置为管理员，默认 uid 为 `1`：
+
+```bash
+pnpm --dir backend set-admin
+pnpm --dir backend set-admin 2
+```
 
 ## 功能
 
 - 用户注册、登录
 - OAuth2.0 协议授权
 
-## 客户
-
-- [雫 API](https://api.imlazy.ink)
-- [SyncTV (自用)](https://s1.imlazy.ink:233/web/)
-
 ## 贡献者
 
-感谢所有参与 NyancyAccount 开发的贡献者。
+CatNook Account 基于上游项目 [NyancyAccount](https://github.com/Nyancy-Org/NyancyAccount) 继续开发，感谢上游项目作者与所有贡献者。
 
 ![贡献者列表](https://contrib.nn.ci/api?repo=Nyancy-Org/NyancyAccount)
 

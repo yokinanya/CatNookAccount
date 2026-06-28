@@ -16,24 +16,33 @@ import { IntersectionType } from '@nestjs/mapped-types';
 export class OauthBodyDto {
   @IsNotEmpty({ message: ERR_UNSUPPORTED_DATA_TYPE })
   @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  @IsIn(['authorization_code', 'refresh_token'])
   grant_type: string;
 
-  @IsNotEmpty({ message: '请填写客户端ID' })
+  @IsOptional()
   @IsInt({ message: ERR_UNSUPPORTED_DATA_TYPE })
   @Type(() => Number)
-  client_id: number;
+  client_id?: number;
 
-  @IsNotEmpty({ message: '请填写客户端密钥' })
+  @IsOptional()
   @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
-  client_secret: string;
+  client_secret?: string;
 
-  @IsNotEmpty({ message: '请填写回调地址' })
+  @IsOptional()
   @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
-  redirect_uri: string;
+  redirect_uri?: string;
 
-  @IsNotEmpty({ message: '无效的授权码' })
+  @IsOptional()
   @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
-  code: string;
+  code?: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  code_verifier?: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  refresh_token?: string;
 }
 
 export class OauthClientIdDto {
@@ -42,6 +51,32 @@ export class OauthClientIdDto {
   @Max(999999999, { message: 'ID 过长！' })
   @IsInt({ message: ERR_UNSUPPORTED_DATA_TYPE })
   id: number;
+}
+
+export class OauthAuthorizationIdDto {
+  @IsNotEmpty({ message: 'ID 不能为空' })
+  @Max(999999999, { message: 'ID 过长！' })
+  @IsInt({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  id: number;
+}
+
+export class RevokeTokenDto {
+  @IsNotEmpty({ message: 'token 不能为空' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  token: string;
+
+  @IsOptional()
+  @IsIn(['access_token', 'refresh_token'])
+  token_type_hint?: string;
+
+  @IsOptional()
+  @IsInt({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  @Type(() => Number)
+  client_id?: number;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  client_secret?: string;
 }
 
 export class NewOauthClientDto {
@@ -54,6 +89,50 @@ export class NewOauthClientDto {
   @MaxLength(2333, { message: '回调地址过长！' })
   @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
   redirect: string;
+
+  @IsOptional()
+  @MaxLength(4000, { message: '回调地址过长！' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  redirectUris?: string;
+
+  @IsOptional()
+  @MaxLength(1000, { message: '授权范围过长！' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  allowedScopes?: string;
+
+  @IsOptional()
+  @MaxLength(255, { message: '授权类型过长！' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  grantTypes?: string;
+
+  @IsOptional()
+  @MaxLength(255, { message: '响应类型过长！' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  responseTypes?: string;
+
+  @IsOptional()
+  @IsIn(['client_secret_basic', 'client_secret_post', 'none'])
+  tokenEndpointAuthMethod?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  @Transform(({ value }) => value === true || value === 'true')
+  requirePkce?: boolean;
+
+  @IsOptional()
+  @MaxLength(1000, { message: '图标地址过长！' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  logoUri?: string;
+
+  @IsOptional()
+  @MaxLength(1000, { message: '主页地址过长！' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  clientUri?: string;
+
+  @IsOptional()
+  @MaxLength(1000, { message: '联系人信息过长！' })
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  contacts?: string;
 }
 
 export class EditOauthClientDto extends IntersectionType(
@@ -95,6 +174,34 @@ export class AuthorizeDto {
   @IsOptional()
   @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
   state: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  nonce?: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  prompt?: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  login_hint?: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  max_age?: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  display?: string;
+
+  @IsOptional()
+  @IsString({ message: ERR_UNSUPPORTED_DATA_TYPE })
+  code_challenge?: string;
+
+  @IsOptional()
+  @IsIn(['S256'])
+  code_challenge_method?: string;
 }
 
 export class GetClientsDto {

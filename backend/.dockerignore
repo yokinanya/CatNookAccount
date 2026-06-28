@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+logs
+*.log
+config.json
+oidc-private-jwk.json
+.env
+.env.*

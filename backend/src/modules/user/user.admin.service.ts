@@ -7,7 +7,7 @@ import {
   LoginLogDto,
   UpdateUserAdminDto,
 } from './user.dto';
-import { escapeWildcards } from '@/utils';
+import { escapeWildcards } from '@/Utils';
 
 @Injectable()
 export class UserAdminService extends UserService {

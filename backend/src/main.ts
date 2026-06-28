@@ -5,13 +5,12 @@ import {
   ValidationError,
   ValidationPipe,
 } from '@nestjs/common';
-import { v4 } from 'uuid';
 import { AppModule } from './app.module';
 import config from './services/config';
 import { GlobalHeaders } from './middlewares/protocol';
 import { GlobalExceptionFilter } from './interceptors/http-exception.filter';
 import session from 'express-session';
-import { getLoggerService } from './utils/logger';
+import { getLoggerService } from './Utils/logger';
 import { GlobalResponseInterceptor } from './interceptors/response';
 import { GLOBAL_PREFIX } from './types/const';
 
@@ -25,7 +24,7 @@ async function bootstrap() {
 ██║ ╚████║   ██║   ██║  ██║██║ ╚████║╚██████╗   ██║   
 ╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝   ╚═╝   
   
-  + Copyright (C) ${new Date().getFullYear()} Lazy All right reserved
+  + Copyright (C) ${new Date().getFullYear()} CatNook All right reserved
   `);
   const app = await NestFactory.create(AppModule, {
     logger: getLoggerService(),
@@ -33,7 +32,7 @@ async function bootstrap() {
 
   app.use(
     session({
-      secret: v4(),
+      secret: config.session.secret,
       resave: false,
       cookie: {
         maxAge: 60 * 1000 * 60 * 240,
@@ -57,7 +56,9 @@ async function bootstrap() {
   );
   app.useGlobalInterceptors(new GlobalResponseInterceptor());
   app.useGlobalFilters(new GlobalExceptionFilter());
-  app.setGlobalPrefix(GLOBAL_PREFIX);
+  app.setGlobalPrefix(GLOBAL_PREFIX, {
+    exclude: ['.well-known/openid-configuration', '.well-known/jwks.json'],
+  });
 
   await app.listen(config.httpPort);
   Logger.log(`服务已启动：${await app.getUrl()}`);

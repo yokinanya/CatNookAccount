@@ -1,5 +1,10 @@
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { brandAssetUrl } from '@/utils'
+
+const route = useRoute()
+const router = useRouter()
 
 const option = ref({
   title: '',
@@ -13,6 +18,10 @@ const reset = () =>
     title: '',
     image: ''
   })
+
+const pageImage = computed(() => option.value.image || route.meta.image)
+const pageImageUrl = computed(() => brandAssetUrl(pageImage.value))
+const pageTitle = computed(() => option.value.title || route.meta.title)
 </script>
 
 <template>
@@ -20,7 +29,7 @@ const reset = () =>
     <v-col xl="4" md="6" sm="8" xs="12" align-self="center">
       <v-card>
         <v-btn
-          v-if="$route.path === '/auth'"
+          v-if="route.path === '/auth'"
           prepend-icon="mdi-arrow-left"
           color="primary"
           variant="text"
@@ -33,16 +42,13 @@ const reset = () =>
           prepend-icon="mdi-arrow-left"
           color="primary"
           variant="text"
-          @click="$router.back()"
+          @click="router.back()"
         >
           上一页
         </v-btn>
         <v-card-title align="center">
-          <v-img
-            :width="200"
-            :src="`https://cdn.imlazy.ink:233/img/%E8%A1%A8%E6%83%85%E5%8C%85/%E7%8C%AB%E7%BE%BD%E9%9B%AB/${option.image || $route.meta.image}`"
-          />
-          <div class="my-4 text-h5 text-primary">{{ option.title || $route.meta.title }}</div>
+          <v-img :width="200" :src="pageImageUrl" />
+          <div class="my-4 text-h5 text-primary">{{ pageTitle }}</div>
         </v-card-title>
         <v-card-text>
           <RouterView v-slot="{ Component }">

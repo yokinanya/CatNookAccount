@@ -1,0 +1,45 @@
+{
+  "httpPort": 1239,
+  "database": {
+    "host": "postgres",
+    "port": 5432,
+    "user": "nyancy_account",
+    "password": "CHANGE_ME",
+    "database": "nyancy_account"
+  },
+  "session": {
+    "secret": "CHANGE_ME_TO_A_LONG_RANDOM_VALUE"
+  },
+  "isReverseProxy": true,
+  "isCdn": false,
+  "ipGeo": {
+    "serviceUrl": "http://ip-geo-service:8080",
+    "timeout": 800
+  },
+  "smtpConfig": {
+    "host": "smtp.example.com",
+    "port": 465,
+    "auth": {
+      "user": "account@example.com",
+      "pass": "CHANGE_ME"
+    }
+  },
+  "webAuthn": {
+    "rpName": "CatNook Account",
+    "rpID": "account.example.com",
+    "expectedOrigin": "https://account.example.com"
+  },
+  "oidc": {
+    "issuer": "https://account.example.com",
+    "publicBaseUrl": "https://account.example.com",
+    "authorizationEndpoint": "https://account.example.com/oauth2/authorize",
+    "jwksKeyId": "catnook-account-2026",
+    "signingAlg": "RS256",
+    "privateJwk": null,
+    "accessTokenTtl": 3600,
+    "idTokenTtl": 600,
+    "refreshTokenTtl": 2592000,
+    "authorizationCodeTtl": 180,
+    "supportedScopes": ["openid", "profile", "email"]
+  }
+}

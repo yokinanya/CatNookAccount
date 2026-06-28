@@ -58,6 +58,15 @@ export interface PublicKeyORes extends NyaResponse {
 export interface NewOauthClient {
   name: string
   redirect: string
+  redirectUris?: string
+  allowedScopes?: string
+  grantTypes?: string
+  responseTypes?: string
+  tokenEndpointAuthMethod?: 'client_secret_basic' | 'client_secret_post' | 'none'
+  requirePkce?: boolean
+  logoUri?: string
+  clientUri?: string
+  contacts?: string
 }
 
 export interface EditOauthClient extends NewOauthClient {
@@ -85,7 +94,20 @@ export interface OAuth2ClientLowInfoRes extends NyaResponse {
     id: number
     createdAt: string
     name: string
+    logoUri?: string
+    clientUri?: string
+    allowedScopes?: string
   }
+}
+
+export interface OAuth2AuthorizeParams {
+  client_id: string
+  state?: string
+  redirect_uri: string
+  scope?: string
+  nonce?: string
+  code_challenge?: string
+  code_challenge_method?: string
 }
 
 export interface OAuth2StateRes extends NyaResponse {
@@ -101,6 +123,34 @@ export interface OAuth2AppsRes extends NyaResponse {
     totalPages: number
     clients: OAuth2ClientInfo[]
   }
+}
+
+export interface OidcProviderMetadata {
+  issuer: string
+  authorization_endpoint: string
+  token_endpoint: string
+  userinfo_endpoint: string
+  jwks_uri: string
+}
+
+export interface OAuth2AuthorizationInfo {
+  id: number
+  userId: number
+  clientId: number
+  scopes?: string
+  createdAt?: Date
+  updatedAt?: Date
+  revokedAt?: Date
+  client?: {
+    id: number
+    name: string
+    logoUri?: string
+    clientUri?: string
+  } | null
+}
+
+export interface OAuth2AuthorizationInfoRes extends NyaResponse {
+  data: OAuth2AuthorizationInfo[]
 }
 
 export interface StatisticRes extends NyaResponse {

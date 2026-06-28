@@ -15,6 +15,10 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/v1/, ''),
         changeOrigin: true,
         ws: true
+      },
+      '/.well-known': {
+        target: 'http://127.0.0.1:1239',
+        changeOrigin: true
       }
     }
   },
@@ -43,6 +47,16 @@ export default defineConfig({
     assetsInlineLimit: 0
   },
   css: {
+    preprocessorOptions: {
+      scss: {
+        quietDeps: true,
+        silenceDeprecations: ['legacy-js-api', 'global-builtin', 'if-function']
+      },
+      sass: {
+        quietDeps: true,
+        silenceDeprecations: ['legacy-js-api', 'global-builtin', 'if-function']
+      }
+    },
     lightningcss: {}
   },
   json: {

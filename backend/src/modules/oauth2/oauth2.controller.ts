@@ -1,6 +1,7 @@
 import {
   Controller,
   HttpCode,
+  UseFilters,
   UseGuards,
   Headers,
   Session,
@@ -20,11 +21,14 @@ import {
   OauthBodyDto,
   NewOauthClientDto,
   OauthClientIdDto,
+  OauthAuthorizationIdDto,
   AdminEditOauthClientDto,
   AuthorizeDto,
   GetClientsDto,
   EditOauthClientDto,
+  RevokeTokenDto,
 } from './oauth2.dto';
+import { Oauth2ExceptionFilter } from './oauth2.exception';
 
 @Controller('oauth2')
 export class Oauth2Controller {
@@ -46,25 +50,18 @@ export class Oauth2Controller {
     @Session() session: Record<string, any>,
     @Query() query: AuthorizeDto,
   ) {
-    const { client_id, redirect_uri, response_type, scope, state } = query;
-    return await this.Oauth2Service.authorize(
-      session,
-      client_id,
-      redirect_uri,
-      response_type,
-      scope,
-      state,
-    );
+    return await this.Oauth2Service.authorize(session, query);
   }
 
   // 验证 Code，返回授权 Token
   @Post('token')
+  @UseFilters(Oauth2ExceptionFilter)
   @HttpCode(200)
   async getToken(
-    @Session() session: Record<string, any>,
+    @Headers('authorization') authorization: string,
     @Body() body: OauthBodyDto,
   ) {
-    return await this.Oauth2Service.getToken(session, body);
+    return await this.Oauth2Service.getToken(authorization, body);
   }
 
   // 根据 Token 查询用户信息
@@ -77,13 +74,30 @@ export class Oauth2Controller {
   }
 
   @Get('user')
+  @UseFilters(Oauth2ExceptionFilter)
   @HttpCode(200)
   async getUserInfo(
-    @Session() session: Record<string, any>,
     @Headers('authorization') authorization: string,
     // @Body() body: OauthBodyDto,
   ) {
-    return await this.Oauth2Service.userInfo(session, authorization);
+    return await this.Oauth2Service.userInfo(authorization);
+  }
+
+  @Get('userinfo')
+  @UseFilters(Oauth2ExceptionFilter)
+  @HttpCode(200)
+  async getOidcUserInfo(@Headers('authorization') authorization: string) {
+    return await this.Oauth2Service.userInfo(authorization, true);
+  }
+
+  @Post('revoke')
+  @UseFilters(Oauth2ExceptionFilter)
+  @HttpCode(200)
+  async revokeToken(
+    @Headers('authorization') authorization: string,
+    @Body() body: RevokeTokenDto,
+  ) {
+    return await this.Oauth2Service.revokeToken(authorization, body);
   }
 
   /**
@@ -95,6 +109,13 @@ export class Oauth2Controller {
   @HttpCode(200)
   async userClients(@Session() session: Record<string, any>) {
     return await this.Oauth2Service.myClients(session);
+  }
+
+  @Get('user/authorizations')
+  @UseGuards(CheckAuthGuard)
+  @HttpCode(200)
+  async userAuthorizations(@Session() session: Record<string, any>) {
+    return await this.Oauth2Service.myAuthorizations(session);
   }
 
   // 新建一个oauth2应用
@@ -128,6 +149,16 @@ export class Oauth2Controller {
     @Body() body: OauthClientIdDto,
   ) {
     return await this.Oauth2Service.delMyClient(session, body);
+  }
+
+  @Delete('user/authorization')
+  @UseGuards(CheckAuthGuard)
+  @HttpCode(200)
+  async revokeAuthorization(
+    @Session() session: Record<string, any>,
+    @Body() body: OauthAuthorizationIdDto,
+  ) {
+    return await this.Oauth2Service.revokeMyAuthorization(session, body);
   }
 
   // 重置oauth2应用密钥

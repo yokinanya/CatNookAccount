@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { useRouteQuery } from '@vueuse/router'
+import { useRoute } from 'vue-router'
+import { brandAssetUrl } from '@/utils'
+
+const route = useRoute()
 const errPath = useRouteQuery('errPath')
 </script>
 
@@ -8,11 +12,8 @@ const errPath = useRouteQuery('errPath')
     <v-col cols="12" md="8" sm="10" xs="12" align-self="center">
       <v-card align="center">
         <v-card-title>
-          <v-img
-            :width="200"
-            src="https://cdn.imlazy.ink:233/img/%E8%A1%A8%E6%83%85%E5%8C%85/%E7%8C%AB%E7%BE%BD%E9%9B%AB/017.png"
-          />
-          <div class="text-h3 text-primary mt-2">{{ $route.meta.title }}</div>
+          <v-img :width="200" :src="brandAssetUrl('017.png')" />
+          <div class="text-h3 text-primary mt-2">{{ route.meta.title }}</div>
         </v-card-title>
         <v-card-text>
           <div class="mt-4">

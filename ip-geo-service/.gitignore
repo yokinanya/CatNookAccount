@@ -1,0 +1,5 @@
+/bin/
+/ip-geo-service.exe
+/data/*.xdb
+/data/*.mmdb
+/.env

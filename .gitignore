@@ -37,8 +37,11 @@ lerna-debug.log*
 !.vscode/extensions.json
 
 # local env files
+.env
 .env.local
 .env.*.local
+**/config.json
+**/oidc-private-jwk.json
 
 # Editor directories and files
 .idea

@@ -5,7 +5,7 @@ import { UserIp } from '@/entities/UserIp';
 import { Site } from '@/entities/Site';
 import { DailyStatistic } from '@/entities/DailyStatistic';
 import bcrypt from 'bcryptjs';
-import { timeUuid } from '@/utils/uuid';
+import { timeUuid } from '@/Utils/uuid';
 import {
   LoginDto,
   UsernameDto,
@@ -14,7 +14,7 @@ import {
   UNAME_REG,
 } from './auth.dto';
 import { MailCodeType, MailLinkType } from './auth.interface';
-import { base64ToUint8Array, emailTemplate, isEmail } from '@/utils';
+import { base64ToUint8Array, emailTemplate, isEmail } from '@/Utils';
 import type { Request } from 'express';
 import {
   generateAuthenticationOptions,
@@ -113,7 +113,7 @@ export class AuthService {
     try {
       await this.allowReg();
     } catch (err) {
-      Logger.error(err.message);
+      Logger.error(err instanceof Error ? err.message : String(err));
       throw new Error('注册失败，请联系网站管理员');
     }
 
@@ -148,7 +148,7 @@ export class AuthService {
       });
       await this.em.persist(newUser).flush();
     } catch (err) {
-      Logger.error(err.message);
+      Logger.error(err instanceof Error ? err.message : String(err));
       throw new Error('注册失败，请联系网站管理员');
     }
 
@@ -327,7 +327,7 @@ export class AuthService {
 
     const email = {
       to: receiver, // 发给谁？
-      subject: 'Nyancy | 邮箱验证', // 邮件标题
+      subject: 'CatNook | 邮箱验证', // 邮件标题
       html: await emailTemplate(type, verifyCode),
     };
 
@@ -380,7 +380,7 @@ export class AuthService {
 
     const email = {
       to: receiver,
-      subject: 'Nyancy | 邮箱验证',
+      subject: 'CatNook | 邮箱验证',
       html: await emailTemplate(type, t_uuid),
     };
     return email;
@@ -505,7 +505,10 @@ export class AuthService {
         : req.socket.remoteAddress;
     const loginTime = new Date();
 
-    const region = Ip2RegionService.search(String(ip));
+    const region = await Ip2RegionService.search(
+      String(ip),
+      req.headers['cf-ipcountry'],
+    );
     const ua = useragent.parse(req.headers['user-agent']);
     const device = `${ua.os} / ${ua.browser} ${ua.version}`;
 

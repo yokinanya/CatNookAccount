@@ -6,21 +6,34 @@ import type { VForm } from 'vuetify/lib/components/index.mjs'
 import _ from 'lodash'
 import { updateMyOAuth2AppApi, newOAuth2AppApi } from '@/apis/oauth2'
 import { OAuth2ClientInfo } from '@/types'
+import OAuth2ListInput from '@/components/oauth2/OAuth2ListInput.vue'
 
 const emit = defineEmits(['update'])
 const { xs } = useDisplay()
 const btnLoading = ref(false)
 const { showMsg } = indexStore()
 const form = ref<InstanceType<typeof VForm>>()
-const formData = ref<OAuth2ClientInfo>({
+const scopeItems = ['openid', 'profile', 'email']
+const requiredRedirectRules = [(value: string[]) => (value.length > 0 ? true : '请填写回调地址')]
+const defaultFormData = (): OAuth2ClientInfo => ({
   id: 0,
   userId: 0,
   name: '',
   secret: '',
   redirect: '',
+  redirectUris: '',
+  allowedScopes: 'openid profile email',
+  grantTypes: 'authorization_code refresh_token',
+  responseTypes: 'code',
+  tokenEndpointAuthMethod: 'client_secret_basic',
+  requirePkce: false,
+  logoUri: '',
+  clientUri: '',
+  contacts: '',
   createdAt: new Date(),
   updatedAt: new Date()
 })
+const formData = ref<OAuth2ClientInfo>(defaultFormData())
 const open = ref(false)
 const isEditMode = ref(false)
 
@@ -28,10 +41,36 @@ const openDialog = (appInfo?: OAuth2ClientInfo) => {
   open.value = true
   if (appInfo) {
     formData.value = _.cloneDeep(appInfo)
+    formData.value.redirectUris ||= formData.value.redirect
     isEditMode.value = true
   } else {
+    formData.value = defaultFormData()
     isEditMode.value = false
   }
+}
+
+const getListItems = (value?: string) => {
+  if (!value) return []
+  try {
+    const parsed = JSON.parse(value)
+    if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean)
+  } catch (e) {
+    return value
+      .split(/[\n,\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+const prepareProtocolDefaults = () => {
+  const redirectUri = getListItems(formData.value.redirectUris)[0] || formData.value.redirect
+  formData.value.redirect = redirectUri
+  formData.value.redirectUris ||= redirectUri
+  formData.value.allowedScopes ||= 'openid profile email'
+  formData.value.grantTypes = 'authorization_code refresh_token'
+  formData.value.responseTypes = 'code'
+  formData.value.tokenEndpointAuthMethod = 'client_secret_basic'
 }
 
 const handleOk = async () => {
@@ -40,6 +79,7 @@ const handleOk = async () => {
     const { valid } = await form.value.validate()
     if (!valid) return
     btnLoading.value = true
+    prepareProtocolDefaults()
     const { msg } = isEditMode.value
       ? await updateMyOAuth2AppApi(formData.value)
       : await newOAuth2AppApi(formData.value)
@@ -62,7 +102,7 @@ defineExpose({
 </script>
 
 <template>
-  <v-dialog v-model="open" max-width="500" persistent>
+  <v-dialog v-model="open" max-width="720" persistent>
     <v-card :title="(isEditMode ? '编辑' : '新增') + ' OAuth2 应用'" variant="flat">
       <v-card-text class="py-0 pt-5">
         <v-form ref="form" fast-fail @submit.prevent>
@@ -75,11 +115,42 @@ defineExpose({
             :disabled="btnLoading"
           >
           </v-text-field>
+          <OAuth2ListInput
+            v-model="formData.redirectUris"
+            label="允许回调 Url"
+            joiner="newline"
+            :rows="2"
+            :rules="requiredRedirectRules"
+            :disabled="btnLoading"
+          ></OAuth2ListInput>
+          <OAuth2ListInput
+            v-model="formData.allowedScopes"
+            label="授权范围"
+            :items="scopeItems"
+            :disabled="btnLoading"
+          ></OAuth2ListInput>
+          <v-row :no-gutters="xs">
+            <v-col cols="12">
+              <v-switch
+                v-model="formData.requirePkce"
+                color="primary"
+                label="要求 PKCE S256"
+                :disabled="btnLoading"
+              >
+              </v-switch>
+            </v-col>
+          </v-row>
           <v-text-field
-            v-model="formData.redirect"
-            :rules="[(v) => (v && v.length > 0 ? true : false)]"
+            v-model="formData.logoUri"
             clearable
-            label="回调 Url"
+            label="Logo Url"
+            :disabled="btnLoading"
+          >
+          </v-text-field>
+          <v-text-field
+            v-model="formData.clientUri"
+            clearable
+            label="应用主页"
             :disabled="btnLoading"
           >
           </v-text-field>

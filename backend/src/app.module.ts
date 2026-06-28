@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
-import { MariaDbDriver } from '@mikro-orm/mariadb';
+import { PostgreSqlDriver } from '@mikro-orm/postgresql';
 import AppConfig from './services/config';
 
 // 接口速率限制
@@ -30,8 +30,8 @@ import { SiteModule } from './modules/site/site.module';
       host: AppConfig.database.host,
       user: AppConfig.database.user,
       password: AppConfig.database.password,
-      port: 3306,
-      driver: MariaDbDriver,
+      port: AppConfig.database.port,
+      driver: PostgreSqlDriver,
     }),
     RateLimiterModule.register({
       for: 'Express',
