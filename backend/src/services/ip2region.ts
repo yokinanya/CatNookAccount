@@ -13,28 +13,62 @@ interface IpGeoLookupResponse {
 
 export class Ip2RegionService {
   private static readonly logger = new Logger(Ip2RegionService.name);
+  private static readonly cache = new Map<
+    string,
+    { value: string; expiresAt: number }
+  >();
 
   static async search(ip: string, country?: string | string[]) {
+    const cached = this.readCache(ip);
+    if (cached) return cached;
+
     const fallback = this.cloudflareCountry(country);
-    const serviceUrl = config.ipGeo?.serviceUrl?.trim();
+    const serviceUrl = config.ipGeo.serviceUrl.trim();
 
-    if (!serviceUrl) {
-      return fallback || 'Unknown';
+    if (serviceUrl) {
+      try {
+        const response = await axios.get<IpGeoLookupResponse>(
+          `${serviceUrl.replace(/\/$/, '')}/lookup`,
+          {
+            params: { ip },
+            timeout: config.ipGeo.timeout,
+          },
+        );
+        const location =
+          this.formatLocation(response.data) || fallback || 'Unknown';
+        this.writeCache(ip, location);
+        return location;
+      } catch (error) {
+        this.logger.warn(`IP Geo 服务查询失败：${String(error)}`);
+      }
     }
 
-    try {
-      const response = await axios.get<IpGeoLookupResponse>(
-        `${serviceUrl.replace(/\/$/, '')}/lookup`,
-        {
-          params: { ip },
-          timeout: Number(config.ipGeo?.timeout || 800),
-        },
-      );
-      return this.formatLocation(response.data) || fallback || 'Unknown';
-    } catch (error) {
-      this.logger.warn(`IP Geo 服务查询失败，已使用降级结果: ${String(error)}`);
-      return fallback || 'Unknown';
+    const resolved = fallback || 'Unknown';
+    this.writeCache(ip, resolved);
+    return resolved;
+  }
+
+  private static readCache(ip: string) {
+    const entry = this.cache.get(ip);
+    if (!entry) return '';
+
+    if (entry.expiresAt <= Date.now()) {
+      this.cache.delete(ip);
+      return '';
     }
+    return entry.value;
+  }
+
+  private static writeCache(ip: string, value: string) {
+    if (this.cache.size >= config.ipGeo.cacheSize) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) this.cache.delete(oldestKey);
+    }
+
+    this.cache.set(ip, {
+      value,
+      expiresAt: Date.now() + config.ipGeo.cacheTtlSeconds * 1000,
+    });
   }
 
   private static cloudflareCountry(country?: string | string[]) {

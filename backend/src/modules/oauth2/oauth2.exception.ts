@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 
+const ASCII_ONLY = /^[\x20-\x7E]*$/;
+
 export class Oauth2HttpException extends HttpException {
   constructor(
     public readonly error: string,
@@ -32,11 +34,28 @@ export class Oauth2ExceptionFilter implements ExceptionFilter {
     if (request.path.includes('/userinfo') || request.path.endsWith('/user')) {
       response.setHeader(
         'WWW-Authenticate',
-        `Bearer error="${normalized.error}", error_description="${normalized.error_description}"`,
+        this.buildAuthenticateHeader(normalized),
       );
     }
 
     response.status(status).json(normalized);
+  }
+
+  /**
+   * HTTP 头只允许可见 ASCII。错误描述默认是中文，直接写入会触发
+   * ERR_INVALID_CHAR 并让进程崩溃，因此头部只保留 ASCII 内容。
+   */
+  private buildAuthenticateHeader(normalized: {
+    error: string;
+    error_description: string;
+  }) {
+    const error = normalized.error.replace(/[^\x20-\x7E]/g, '');
+    if (!ASCII_ONLY.test(normalized.error_description)) {
+      return `Bearer error="${error}"`;
+    }
+
+    const description = normalized.error_description.replace(/"/g, "'");
+    return `Bearer error="${error}", error_description="${description}"`;
   }
 
   private normalizeError(exception: any, status: number, path: string) {

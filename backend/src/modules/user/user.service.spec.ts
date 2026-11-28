@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { EntityManager } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { UserService } from './user.service';
-import { AuthService } from '../auth/auth.service';
+import { AuthMailService } from '@/modules/auth/auth.mail.service';
 import { User } from '@/entities/User';
 import { UserIp } from '@/entities/UserIp';
 
@@ -13,7 +13,7 @@ describe('UserService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
-        { provide: AuthService, useValue: {} },
+        { provide: AuthMailService, useValue: {} },
         { provide: getRepositoryToken(User), useValue: {} },
         { provide: getRepositoryToken(UserIp), useValue: {} },
         { provide: EntityManager, useValue: {} },

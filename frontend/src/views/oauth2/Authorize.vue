@@ -80,6 +80,29 @@ const toErr = (msg: string, img = '044.png') => {
   })
 }
 
+const SAFE_REDIRECT_PROTOCOLS = ['https:', 'http:']
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+
+// 回调地址必须是 https，或指向本机的 http 地址，避免 javascript: 等协议被执行
+const isSafeRedirectUri = (value: string) => {
+  try {
+    const url = new URL(value)
+    if (!SAFE_REDIRECT_PROTOCOLS.includes(url.protocol)) return false
+    if (url.username || url.password) return false
+    if (url.protocol === 'http:' && !LOOPBACK_HOSTS.includes(url.hostname)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+const buildRedirectUrl = (redirectUri: string, code: string, state?: string) => {
+  const target = new URL(redirectUri)
+  target.searchParams.set('code', code)
+  if (state) target.searchParams.set('state', state)
+  return target.toString()
+}
+
 const checkQuery = () => {
   if (!isLogin.value) {
     const thisUrl = encodeURIComponent(window.location.href)
@@ -90,7 +113,7 @@ const checkQuery = () => {
   }
   if (!clientIdValue.value) return toErr('无效的客户端 ID')
   if (responseTypeValue.value !== 'code') return toErr('不支持的响应类型')
-  if (!redirectUriValue.value) return toErr('无效的重定向 Url')
+  if (!isSafeRedirectUri(redirectUriValue.value)) return toErr('无效的重定向 Url')
   checked.value = true
   init()
 }
@@ -108,6 +131,10 @@ const authorize = async () => {
   btnLoading.value = true
   const _ru = redirectUriValue.value
   const _uh = (urlHash.value as string) ?? ''
+  if (!isSafeRedirectUri(_ru)) {
+    btnLoading.value = false
+    return toErr('无效的重定向 Url')
+  }
   try {
     const { data } = await getCodeApi({
       client_id: clientIdValue.value,
@@ -126,9 +153,7 @@ const authorize = async () => {
     emit('update', 'image', '086.png')
     ok.value = false
     setTimeout(() => {
-      const separator = _ru.includes('?') ? '&' : '?'
-      const stateQuery = state ? '&state=' + encodeURIComponent(state) : ''
-      window.location.href = _ru + separator + 'code=' + encodeURIComponent(code) + stateQuery + _uh
+      window.location.href = buildRedirectUrl(_ru, code, state) + _uh
     }, 2000)
   } finally {
     btnLoading.value = false

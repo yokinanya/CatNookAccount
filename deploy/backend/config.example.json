@@ -5,16 +5,33 @@
     "port": 5432,
     "user": "nyancy_account",
     "password": "CHANGE_ME",
-    "database": "nyancy_account"
+    "database": "nyancy_account",
+    "maxConnections": 20
   },
   "session": {
-    "secret": "CHANGE_ME_TO_A_LONG_RANDOM_VALUE"
+    "secret": "CHANGE_ME_TO_A_LONG_RANDOM_VALUE_AT_LEAST_32_CHARS",
+    "cookieName": "catnook.sid",
+    "maxAgeSeconds": 604800,
+    "cookieSecure": true
   },
-  "isReverseProxy": true,
-  "isCdn": false,
+  "security": {
+    "trustProxy": 1,
+    "allowedOrigins": []
+  },
+  "log": {
+    "directory": "logs",
+    "maxFiles": "14d",
+    "maxSize": "20m"
+  },
+  "static": {
+    "enabled": true,
+    "directory": "public"
+  },
   "ipGeo": {
     "serviceUrl": "http://ip-geo-service:8080",
-    "timeout": 800
+    "timeout": 300,
+    "cacheSize": 2000,
+    "cacheTtlSeconds": 3600
   },
   "smtpConfig": {
     "host": "smtp.example.com",
@@ -36,6 +53,7 @@
     "jwksKeyId": "catnook-account-2026",
     "signingAlg": "RS256",
     "privateJwk": null,
+    "allowEphemeralKey": false,
     "accessTokenTtl": 3600,
     "idTokenTtl": 600,
     "refreshTokenTtl": 2592000,

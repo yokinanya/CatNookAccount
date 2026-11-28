@@ -1,19 +1,25 @@
-import axios_, { AxiosResponse } from 'axios'
+import axios_, { AxiosError, AxiosResponse } from 'axios'
 import { indexStore } from '@/stores'
 
 const { showMsg } = indexStore()
 
-const baseURL = '/v1'
+const baseURL = '/api'
+const REQUEST_TIMEOUT_MS = 15000
+const SILENT_ERROR_PREFIX = baseURL + '/user/info'
+
 const axios = axios_.create({
   baseURL: baseURL,
-  timeout: 0
+  timeout: REQUEST_TIMEOUT_MS
 })
 
 axios.interceptors.response.use(
   (response: AxiosResponse) => response,
-  (err: any) => {
-    !(err.config.baseURL + err.config.url).startsWith(baseURL + '/user/info') &&
-      showMsg(err.response?.data.msg || err.message, 'red')
+  (err: AxiosError<{ msg?: string }>) => {
+    const requestUrl = `${err.config?.baseURL ?? ''}${err.config?.url ?? ''}`
+    if (!requestUrl.startsWith(SILENT_ERROR_PREFIX)) {
+      const message = err.response?.data?.msg || err.message || '请求失败'
+      showMsg(message, 'red')
+    }
     return Promise.reject(err)
   }
 )

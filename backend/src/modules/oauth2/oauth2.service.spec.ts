@@ -18,10 +18,7 @@ describe('Oauth2Service', () => {
   let oauthRefreshTokenRepository: ReturnType<typeof createRepositoryMock>;
   let oauthAuthorizationRepository: ReturnType<typeof createRepositoryMock>;
   let userRepository: ReturnType<typeof createRepositoryMock>;
-  let em: {
-    persist: jest.Mock;
-    flush: jest.Mock;
-  };
+  let em: { persist: jest.Mock; flush: jest.Mock };
   let oidcService: {
     parseScopes: jest.Mock;
     stringifyScopes: jest.Mock;
@@ -75,11 +72,26 @@ describe('Oauth2Service', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         Oauth2Service,
-        { provide: getRepositoryToken(OauthClient), useValue: oauthClientRepository },
-        { provide: getRepositoryToken(OauthAuthCode), useValue: oauthAuthCodeRepository },
-        { provide: getRepositoryToken(OauthAccessToken), useValue: oauthAccessTokenRepository },
-        { provide: getRepositoryToken(OauthRefreshToken), useValue: oauthRefreshTokenRepository },
-        { provide: getRepositoryToken(OauthAuthorization), useValue: oauthAuthorizationRepository },
+        {
+          provide: getRepositoryToken(OauthClient),
+          useValue: oauthClientRepository,
+        },
+        {
+          provide: getRepositoryToken(OauthAuthCode),
+          useValue: oauthAuthCodeRepository,
+        },
+        {
+          provide: getRepositoryToken(OauthAccessToken),
+          useValue: oauthAccessTokenRepository,
+        },
+        {
+          provide: getRepositoryToken(OauthRefreshToken),
+          useValue: oauthRefreshTokenRepository,
+        },
+        {
+          provide: getRepositoryToken(OauthAuthorization),
+          useValue: oauthAuthorizationRepository,
+        },
         { provide: getRepositoryToken(User), useValue: userRepository },
         { provide: EntityManager, useValue: em },
         { provide: OidcService, useValue: oidcService },
@@ -115,6 +127,27 @@ describe('Oauth2Service', () => {
     expect(userRepository.findOne).not.toHaveBeenCalled();
   });
 
+  it('should reject redirect uris that are not https or loopback', async () => {
+    oauthClientRepository.findOne.mockResolvedValue(
+      oauthClient({
+        redirect: 'javascript:alert(1)',
+        redirectUris: JSON.stringify(['javascript:alert(1)']),
+      }),
+    );
+
+    await expect(
+      service.authorize(
+        { uid: 7 },
+        {
+          client_id: '12',
+          redirect_uri: 'javascript:alert(1)',
+          response_type: 'code',
+          scope: 'openid',
+        },
+      ),
+    ).rejects.toThrow('重定向Url不匹配');
+  });
+
   it('should fail token exchange when code was consumed concurrently', async () => {
     const client = oauthClient({ tokenEndpointAuthMethod: 'client_secret_post' });
     oauthClientRepository.findOne.mockResolvedValue(client);
@@ -128,7 +161,11 @@ describe('Oauth2Service', () => {
       codeChallengeMethod: 'S256',
       expiredAt: new Date(Date.now() + 60_000),
     });
-    userRepository.findOne.mockResolvedValue({ id: 7, username: 'alice' });
+    userRepository.findOne.mockResolvedValue({
+      id: 7,
+      username: 'alice',
+      status: 0,
+    });
     oauthAuthCodeRepository.nativeUpdate.mockResolvedValue(0);
 
     await expect(
@@ -148,8 +185,36 @@ describe('Oauth2Service', () => {
     expect(oauthAccessTokenRepository.create).not.toHaveBeenCalled();
   });
 
-  it('should not resolve expired or revoked fallback access tokens', async () => {
-    oidcService.verifyAccessToken.mockRejectedValue(new Error('not a jwt'));
+  it('should reject clients with a wrong secret', async () => {
+    oauthClientRepository.findOne.mockResolvedValue(oauthClient());
+
+    await expect(
+      service.getToken('', {
+        grant_type: 'refresh_token',
+        client_id: 12,
+        client_secret: 'wrong-secret',
+        refresh_token: 'refresh-token',
+      }),
+    ).rejects.toThrow('客户端密钥错误');
+  });
+
+  it('should reject tokens that are not valid JWTs without touching the database', async () => {
+    oidcService.verifyAccessToken.mockRejectedValue(new Error('bad signature'));
+
+    await expect(
+      (
+        service as unknown as {
+          resolveAccessToken: (token: string) => Promise<unknown>;
+        }
+      ).resolveAccessToken('opaque-token'),
+    ).resolves.toBeNull();
+    expect(oauthAccessTokenRepository.findOne).not.toHaveBeenCalled();
+  });
+
+  it('should not resolve expired or revoked access tokens', async () => {
+    oidcService.verifyAccessToken.mockResolvedValue({
+      payload: { token_use: 'access_token', jti: 'expired-token' },
+    });
     oauthAccessTokenRepository.findOne.mockResolvedValueOnce({
       id: 'expired-token',
       expiredAt: new Date(Date.now() - 1_000),
@@ -161,20 +226,18 @@ describe('Oauth2Service', () => {
       revokedAt: new Date(),
     });
 
-    await expect(
-      (service as unknown as { resolveAccessToken: (token: string) => Promise<unknown> }).resolveAccessToken(
-        'expired-token',
-      ),
-    ).resolves.toBeNull();
-    await expect(
-      (service as unknown as { resolveAccessToken: (token: string) => Promise<unknown> }).resolveAccessToken(
-        'revoked-token',
-      ),
-    ).resolves.toBeNull();
+    const resolve = (
+      service as unknown as {
+        resolveAccessToken: (token: string) => Promise<unknown>;
+      }
+    ).resolveAccessToken.bind(service);
+
+    await expect(resolve('expired-token')).resolves.toBeNull();
+    await expect(resolve('revoked-token')).resolves.toBeNull();
   });
 
-  it('should extend refresh token expiry when reusing it', async () => {
-    const client = oauthClient();
+  it('should rotate refresh tokens on refresh', async () => {
+    const client = oauthClient({ tokenEndpointAuthMethod: 'client_secret_post' });
     const refreshToken = {
       id: 'refresh-token',
       access_token_id: 'old-access-token',
@@ -184,26 +247,28 @@ describe('Oauth2Service', () => {
       expiredAt: new Date(Date.now() + 60_000),
       revokedAt: null as Date | null,
     };
+    oauthClientRepository.findOne.mockResolvedValue(client);
     oauthRefreshTokenRepository.findOne.mockResolvedValue(refreshToken);
-    userRepository.findOne.mockResolvedValue({ id: 7, username: 'alice' });
+    userRepository.findOne.mockResolvedValue({
+      id: 7,
+      username: 'alice',
+      status: 0,
+    });
     oauthAccessTokenRepository.create.mockImplementation((value) => value);
+    oauthRefreshTokenRepository.create.mockImplementation((value) => value);
     oauthAuthorizationRepository.findOne.mockResolvedValue(null);
     oauthAuthorizationRepository.create.mockImplementation((value) => value);
 
-    await (
-      service as unknown as {
-        refreshTokenGrant: (
-          client: OauthClient,
-          body: { refresh_token: string },
-        ) => Promise<Record<string, unknown>>;
-      }
-    ).refreshTokenGrant(client, { refresh_token: refreshToken.id });
+    const response = await service.getToken('', {
+      grant_type: 'refresh_token',
+      client_id: client.id,
+      client_secret: client.secret,
+      refresh_token: refreshToken.id,
+    });
 
-    expect(refreshToken.expiredAt.getTime()).toBeGreaterThan(
-      Date.now() + 3_500_000,
-    );
-    expect(refreshToken.access_token_id).not.toBe('old-access-token');
-    expect(em.persist).toHaveBeenCalled();
+    expect(refreshToken.revokedAt).toBeInstanceOf(Date);
+    expect(response.refresh_token).not.toBe('refresh-token');
+    expect(response.access_token).toBe('signed-access-token');
   });
 });
 

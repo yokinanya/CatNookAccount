@@ -4,14 +4,45 @@
 
 ## 数据文件
 
-把数据库文件放到 `data/` 目录，文件不会提交到 Git：
+把数据库文件放到 `data/` 目录（已在 `.gitignore` 中忽略）：
 
 - `ip2region_v4.xdb`
 - `ip2region_v6.xdb`
 - `GeoLite2-City.mmdb`
 - `GeoLite2-ASN.mmdb`
 
-GeoLite2 需要 MaxMind 账号和 License Key 下载，注意不要把 mmdb 文件公开分发。
+用仓库脚本下载（推荐，会复用 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 环境变量）：
+
+```powershell
+# 全部四个文件
+pwsh -File scripts/download-ip-geo-data.ps1
+
+# 显式指定代理
+pwsh -File scripts/download-ip-geo-data.ps1 -Proxy http://127.0.0.1:7890
+
+# 只要 ip2region
+pwsh -File scripts/download-ip-geo-data.ps1 -SkipGeoIP
+
+# 改用 MaxMind 官方 GeoLite2（需要 License Key）
+pwsh -File scripts/download-ip-geo-data.ps1 -GeoIpSource official -MaxMindLicenseKey <key>
+```
+
+```bash
+./scripts/download-ip-geo-data.sh
+HTTPS_PROXY=http://127.0.0.1:7890 ./scripts/download-ip-geo-data.sh
+./scripts/download-ip-geo-data.sh --skip-geoip
+```
+
+脚本默认的 GeoLite2 副本来自 [P3TERX/GeoLite.mmdb](https://github.com/P3TERX/GeoLite.mmdb)，不需要 MaxMind 账号；
+需要走官方渠道时用 `-GeoIpSource official` / `--geoip-source official`，并提供 `MAXMIND_LICENSE_KEY`。
+
+已存在且大小正常的文件会被跳过，加 `-Force` / `--force` 可强制重新下载。
+mmdb 数据受 MaxMind 许可约束，不要公开分发。
+
+手动下载地址：
+
+- ip2region：<https://github.com/lionsoul2014/ip2region/tree/master/data>
+- GeoLite2：<https://www.maxmind.com/en/geolite2/signup>
 
 ## 配置
 

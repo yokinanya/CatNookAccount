@@ -1,0 +1,61 @@
+{
+  "httpPort": 1239,
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "user": "test",
+    "password": "test",
+    "database": "test"
+  },
+  "session": {
+    "secret": "test-session-secret-value-with-enough-length",
+    "cookieName": "catnook.sid",
+    "maxAgeSeconds": 604800,
+    "cookieSecure": false
+  },
+  "security": {
+    "trustProxy": 1,
+    "allowedOrigins": ["http://127.0.0.1:1240"]
+  },
+  "log": {
+    "directory": "logs",
+    "maxFiles": "1d",
+    "maxSize": "1m"
+  },
+  "static": {
+    "enabled": false
+  },
+  "ipGeo": {
+    "serviceUrl": "",
+    "timeout": 300,
+    "cacheSize": 100,
+    "cacheTtlSeconds": 60
+  },
+  "smtpConfig": {
+    "host": "localhost",
+    "port": 465,
+    "auth": {
+      "user": "test@example.com",
+      "pass": "test"
+    }
+  },
+  "webAuthn": {
+    "rpName": "CatNook Test",
+    "rpID": "127.0.0.1",
+    "expectedOrigin": "http://127.0.0.1:1240"
+  },
+  "oidc": {
+    "issuer": "http://127.0.0.1:1239",
+    "publicBaseUrl": "http://127.0.0.1:1239",
+    "authorizationEndpoint": "http://127.0.0.1:1240/oauth2/authorize",
+    "jwksKeyId": "test",
+    "signingAlg": "RS256",
+    "privateJwk": null,
+    "allowEphemeralKey": true,
+    "accessTokenTtl": 3600,
+    "idTokenTtl": 600,
+    "refreshTokenTtl": 3600,
+    "authorizationCodeTtl": 180,
+    "supportedScopes": ["openid", "profile", "email"]
+  }
+}

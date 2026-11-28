@@ -1,529 +1,255 @@
-import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { EntityManager } from '@mikro-orm/core';
+import bcrypt from 'bcryptjs';
+import type { Request } from 'express';
+import type { AppSession } from '@/types/session';
+import useragent from 'express-useragent';
 import { User } from '@/entities/User';
 import { UserIp } from '@/entities/UserIp';
 import { Site } from '@/entities/Site';
-import { DailyStatistic } from '@/entities/DailyStatistic';
-import bcrypt from 'bcryptjs';
-import { timeUuid } from '@/Utils/uuid';
-import {
-  LoginDto,
-  UsernameDto,
-  PWD_REG,
-  RegisterDto,
-  UNAME_REG,
-} from './auth.dto';
-import { MailCodeType, MailLinkType } from './auth.interface';
-import { base64ToUint8Array, emailTemplate, isEmail } from '@/Utils';
-import type { Request } from 'express';
-import {
-  generateAuthenticationOptions,
-  verifyAuthenticationResponse,
-} from '@simplewebauthn/server';
-import type {
-  GenerateAuthenticationOptionsOpts,
-  VerifiedAuthenticationResponse,
-  VerifyAuthenticationResponseOpts,
-} from '@simplewebauthn/server';
-import { isoBase64URL, isoUint8Array } from '@simplewebauthn/server/helpers';
-import type {
-  AuthenticatorDevice,
-  AuthenticationResponseJSON,
-} from '@simplewebauthn/types';
-import config from '@/services/config';
-import useragent from 'express-useragent';
+import { randomToken } from '@/Utils';
+import { toPublicUserPayload } from '@/Utils/user';
 import { Ip2RegionService } from '@/services/ip2region';
+import { EMAIL_REG, LoginDto, RegisterDto, UNAME_REG } from './auth.dto';
+import { AuthMailService } from './auth.mail.service';
+import { LoginThrottle } from './auth.throttle';
+
+const BCRYPT_ROUNDS = 10;
+const RESERVED_USERNAMES = new Set([
+  'admin',
+  'administrator',
+  'root',
+  'system',
+  'support',
+]);
+const UNIQUE_VIOLATION_CODE = '23505';
+const UNIQUE_VIOLATION_NAME = 'UniqueConstraintViolationException';
+const DAILY_STATISTIC_UPSERT = `insert into "daily_statistics" ("date", "count") values (current_date, 1)
+  on conflict ("date") do update set "count" = "daily_statistics"."count" + 1`;
+
+const isUniqueViolation = (error: unknown) => {
+  const candidate = error as { code?: string; name?: string };
+  return (
+    candidate?.code === UNIQUE_VIOLATION_CODE ||
+    candidate?.name === UNIQUE_VIOLATION_NAME
+  );
+};
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly em: EntityManager) {}
+  private readonly loginThrottle = new LoginThrottle();
+  private dummyHashPromise?: Promise<string>;
+
+  constructor(
+    private readonly em: EntityManager,
+    private readonly mailService: AuthMailService,
+  ) {}
 
   // 登录
-  async login(session: Record<string, any>, req: Request, body: LoginDto) {
-    const a = this.loginValidateData(body);
-    if (!a.status) {
-      throw new HttpException(
-        '用户名或密码不符合规范',
-        HttpStatus.EXPECTATION_FAILED,
-      );
-    }
-    let r: User;
-    if (a.type === 'default') {
-      r = await this.em.findOne(User, { username: body.username });
-    } else {
-      r = await this.em.findOne(User, { email: body.username });
+  async login(req: Request, body: LoginDto) {
+    const throttleKey = `login:${body.username.toLowerCase()}`;
+    this.loginThrottle.assertAllowed(throttleKey);
+
+    const isEmailLogin = EMAIL_REG.test(body.username);
+    const user = isEmailLogin
+      ? await this.em.findOne(User, { email: body.username })
+      : await this.em.findOne(User, { username: body.username });
+
+    const passwordMatches = await this.comparePassword(
+      body.password,
+      user?.password,
+    );
+
+    if (!user || !passwordMatches) {
+      this.loginThrottle.recordFailure(throttleKey);
+      throw new HttpException('用户名或密码错误', HttpStatus.UNAUTHORIZED);
     }
 
-    // 如果没有找到这个用户或者用户名密码错误
-    if (!r || !bcrypt.compareSync(body.password, r.password))
+    this.loginThrottle.reset(throttleKey);
+    return await this.loginInfo(req, user);
+  }
+
+  // 注册
+  async register(session: AppSession, body: RegisterDto) {
+    await this.assertRegistrationAllowed();
+    this.assertUsernameAllowed(body.username);
+    await this.assertEmailAvailable(body.email);
+    await this.assertUsernameAvailable(body.username);
+    await this.mailService.verifyCode(session, body.email, body.code, 'reg');
+
+    try {
+      await this.em.transactional(async (em) => {
+        const newUser = em.create(User, {
+          username: body.username,
+          password: await bcrypt.hash(body.password, BCRYPT_ROUNDS),
+          email: body.email,
+          emailVerified: true,
+          status: 0,
+          role: 'default',
+          regTime: Date.now().toString(),
+        });
+        await em.persist(newUser).flush();
+        await em.getConnection().execute(DAILY_STATISTIC_UPSERT);
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new HttpException(
+          '该邮箱或用户名已被注册',
+          HttpStatus.CONFLICT,
+        );
+      }
+      Logger.error(
+        `注册失败：${error instanceof Error ? error.stack : String(error)}`,
+      );
       throw new HttpException(
-        '用户名或密码错误',
+        '注册失败，请联系网站管理员',
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
+    }
 
-    return await this.loginInfo(session, req, r);
+    return { msg: '好耶，你注册成功了~' };
+  }
+
+  // 登出
+  async logout(session: AppSession) {
+    if (!session.login) {
+      throw new HttpException(
+        '登出失败，你是不是没登录？',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+    await this.destroySession(session);
+    return { msg: '登出成功' };
+  }
+
+  // 登录成功后的会话处理与响应体
+  async loginInfo(req: Request, user: User) {
+    if (user.status === -1) {
+      throw new HttpException(
+        '你已被封禁，禁止登录。详情请联系管理员',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const { ip, loginTime } = await this.recordLoginIP(req, user);
+    const payload = toPublicUserPayload(user);
+
+    // 重新生成会话 ID，防御会话固定攻击。
+    // regenerate 会把 req.session 换成新的对象，因此之后必须通过 req.session 写入。
+    await this.regenerateSession(req.session);
+    const session = req.session;
+    session.login = true;
+    session.uid = user.id;
+    session.email = user.email;
+
+    return {
+      msg: '登录成功',
+      data: { ...payload, lastLoginIp: ip, lastLoginTime: loginTime },
+    };
   }
 
   // 检查邮箱可用性
   async checkEmail(body: { email: string }) {
-    // 邮箱格式不正确
-    isEmail(body.email);
-
-    // 查询邮箱是否被占用
-    const e = await this.em.findOne(User, { email: body.email });
-
-    // 邮箱已存在在
-    if (e) throw new Error('该邮箱已被注册！');
-
-    // 邮箱可用
-    return {
-      msg: '恭喜，该邮箱可用~',
-    };
+    await this.assertEmailAvailable(body.email);
+    return { msg: '恭喜，该邮箱可用~' };
   }
 
   // 检查用户名可用性
   async checkUserName(body: { username: string }) {
-    const r = await this.em.findOne(User, { username: body.username });
-    if (r) throw new Error('该用户名已被占用！');
-
-    return {
-      msg: '恭喜，该用户名可用~',
-    };
+    await this.assertUsernameAvailable(body.username);
+    return { msg: '恭喜，该用户名可用~' };
   }
 
-  // 本不应该出现在这里
-  private async hasUser(usernameOrEmail: string) {
-    let r: User;
+  // 按用户名或邮箱查找用户（WebAuthn 登录使用）
+  async findUserByUsernameOrEmail(usernameOrEmail: string) {
+    const user = EMAIL_REG.test(usernameOrEmail)
+      ? await this.em.findOne(User, { email: usernameOrEmail })
+      : await this.em.findOne(User, { username: usernameOrEmail });
 
-    // 只要没有 @ 和空格就行
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(usernameOrEmail)) {
-      // 是邮箱
-      r = await this.em.findOne(User, { email: usernameOrEmail });
-    } else {
-      // 用户名
-      r = await this.em.findOne(User, { username: usernameOrEmail });
-    }
-    if (!r) throw new Error('用户不存在');
-    return r;
+    if (!user) throw new NotFoundException('用户不存在');
+    return user;
   }
 
-  // 注册
-  async register(session: Record<string, any>, body: RegisterDto) {
-    // 检查是否允许注册
-    try {
-      await this.allowReg();
-    } catch (err) {
-      Logger.error(err instanceof Error ? err.message : String(err));
-      throw new Error('注册失败，请联系网站管理员');
+  // 是否允许注册
+  async assertRegistrationAllowed() {
+    const option = await this.em.findOne(Site, { optionName: 'allowReg' });
+    if (option && option.value === 'false') {
+      throw new HttpException(
+        '本站已关闭用户注册功能！',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     }
+  }
 
-    // 检查传进来的数据是否合法
-    const a = await this.regValidateData(body);
-    if (!a) {
+  private assertUsernameAllowed(username: string) {
+    if (!UNAME_REG.test(username)) {
       throw new HttpException(
         '用户名或密码不符合规范',
         HttpStatus.EXPECTATION_FAILED,
       );
     }
-
-    // 验证邮箱是否被占用
-    await this.checkEmail({ email: body.email });
-
-    // 验证用户名否被占用
-    await this.checkUserName({ username: body.username });
-
-    // 验证验证码
-    await this.verifyEmailCode(session, body.email, body.code, 'reg');
-
-    // 开始注册
-    // 插入新用户
-    try {
-      const newUser = this.em.create(User, {
-        username: body.username,
-        password: bcrypt.hashSync(body.password, 10),
-        email: body.email,
-        status: 0,
-        role: 'default',
-        regTime: Date.now().toString(),
-      });
-      await this.em.persist(newUser).flush();
-    } catch (err) {
-      Logger.error(err instanceof Error ? err.message : String(err));
-      throw new Error('注册失败，请联系网站管理员');
-    }
-
-    // 写入统计数据
-    const formattedDate = new Date().toISOString().split('T')[0];
-    const dailyStat = await this.em.findOne(DailyStatistic, {
-      date: formattedDate,
-    });
-    if (dailyStat) {
-      dailyStat.count = (dailyStat.count || 0) + 1;
-    } else {
-      const newStat = this.em.create(DailyStatistic, {
-        date: formattedDate,
-        count: 1,
-      });
-      this.em.persist(newStat);
-    }
-    await this.em.flush();
-
-    return {
-      msg: '好耶，你注册成功了~',
-    };
-  }
-
-  // 登出
-  async logout(session: Record<string, any>) {
-    if (!session.login) throw new Error('登出失败，你是不是没登录？');
-    session.destroy();
-    return {
-      msg: '登出成功',
-    };
-  }
-
-  // 生成 PASSKEY 配置项
-  async genAuthOpt(session: Record<string, any>, body: UsernameDto) {
-    const u = await this.hasUser(body.username);
-
-    const devices: AuthenticatorDevice[] = u.authDevice
-      ? JSON.parse(u.authDevice)
-      : [];
-
-    const opts: GenerateAuthenticationOptionsOpts = {
-      timeout: 60000,
-      allowCredentials: devices.map((dev: any) => ({
-        id: base64ToUint8Array(dev.credentialID),
-        type: 'public-key',
-        transports: dev.transports,
-      })),
-      userVerification: 'preferred',
-      rpID: config.webAuthn.rpID,
-    };
-
-    const options = await generateAuthenticationOptions(opts);
-    session['NyaChallenge'] = options.challenge;
-    session['_uname'] = u.username;
-
-    return {
-      msg: '获取成功',
-      data: options,
-    };
-  }
-
-  // 验证PASSKEY
-  async vRegOpt(
-    session: Record<string, any>,
-    req: Request,
-    body: AuthenticationResponseJSON,
-  ) {
-    const u = await this.hasUser(session['_uname']);
-
-    const devices: AuthenticatorDevice[] = u.authDevice
-      ? JSON.parse(u.authDevice)
-      : [];
-
-    let dbAuthenticator;
-    const bodyCredIDBuffer = isoBase64URL.toBuffer(body.rawId);
-    for (const dev of devices) {
-      if (
-        isoUint8Array.areEqual(
-          base64ToUint8Array(dev.credentialID as any),
-          bodyCredIDBuffer,
-        )
-      ) {
-        dbAuthenticator = dev;
-        break;
-      }
-    }
-    if (!dbAuthenticator) throw new Error('非法的验证器');
-
-    let verification: VerifiedAuthenticationResponse;
-    try {
-      const opts: VerifyAuthenticationResponseOpts = {
-        response: body,
-        expectedChallenge: session['NyaChallenge'],
-        expectedOrigin: config.webAuthn.expectedOrigin,
-        expectedRPID: config.webAuthn.rpID,
-        authenticator: {
-          credentialID: base64ToUint8Array(dbAuthenticator.credentialID as any),
-          credentialPublicKey: base64ToUint8Array(
-            dbAuthenticator.credentialPublicKey as any,
-          ),
-          counter: dbAuthenticator.counter,
-        },
-        requireUserVerification: false,
-      };
-      verification = await verifyAuthenticationResponse(opts);
-    } catch (err: any) {
-      console.error(err);
-      throw new Error(err.message);
-    }
-
-    const { verified } = verification;
-    session['_uname'] = session['NyaChallenge'] = undefined;
-
-    if (!verified) throw new Error('验证失败');
-
-    return await this.loginInfo(session, req, u);
-  }
-
-  async loginInfo(session: Record<string, any>, req: Request, u: User) {
-    // 如果被封了
-    if (u.status == -1)
-      throw new Error('你已被封禁，禁止登录。详情请联系管理员');
-
-    // 登录成功
-    // 记录登录IP
-    const { ip, loginTime } = await this.recordLoginIP(req, u);
-
-    // 删除密码再发送给客户端
-    delete u.password;
-    delete u.verifyToken;
-    u.authDevice
-      ? (u.authDevice = JSON.parse(u.authDevice).map((obj: any) => ({
-          credentialID: obj.credentialID,
-        })))
-      : (u.authDevice = null);
-
-    session['login'] = true;
-    session['uid'] = u.id;
-    session['email'] = u.email;
-
-    return {
-      msg: '登录成功',
-      data: {
-        ...u,
-        lastLoginIp: ip,
-        lastLoginTime: loginTime,
-      },
-    };
-  }
-
-  // 创建验证邮箱验证码
-  async createVerifyEmailCode(
-    session: Record<string, any>,
-    receiver: string,
-    type: string,
-  ) {
-    // 验证验证码类型
-    if (!type || MailCodeType.findIndex((i) => i === type) === -1)
-      throw new Error('未知的验证码类型');
-
-    if (type !== 'reg') {
-      if (session && !session.login) throw new Error('你是不是没登录？');
-    }
-
-    // 验证邮箱格式
-    isEmail(receiver);
-
-    // 生成6位数验证码
-    const verifyCode = Math.random().toString().slice(3, 9).toUpperCase();
-    session[type] = {
-      email: receiver,
-      code: verifyCode,
-      expire: Date.now() + 60 * 5000, // 5min之后过期
-    };
-
-    const email = {
-      to: receiver, // 发给谁？
-      subject: 'CatNook | 邮箱验证', // 邮件标题
-      html: await emailTemplate(type, verifyCode),
-    };
-
-    return email;
-  }
-
-  // 验证邮箱验证码（新用户注册，更改密码）
-  async verifyEmailCode(
-    session: Record<string, any>,
-    email: string,
-    code: string,
-    type: string,
-  ) {
-    // 验证验证码类型
-    if (!type || MailCodeType.findIndex((i) => i === type) === -1)
-      throw new Error('未知的验证码类型');
-
-    if (!session[type]) throw new Error('验证码不正确');
-    if (email !== session[type].email) throw new Error('邮箱不对应！');
-    if (code != session[type].code) throw new Error('验证码不正确');
-    if (Date.now() > session[type].expire) {
-      session[type] = null;
-      throw new Error('该验证码已过期，请重新获取');
-    }
-    session[type] = null;
-    return {
-      msg: '验证码验证成功！',
-    };
-  }
-
-  // TODO: 请求限制
-  // 创建验证邮箱验证地址
-  async createVerifyEmail(receiver: string, type: string) {
-    // 验证验证码类型
-    if (!type || MailLinkType.findIndex((i) => i === type) === -1)
-      throw new Error('未知的验证码类型');
-
-    // 验证邮箱格式
-    isEmail(receiver);
-
-    // 判断这个邮箱是否被注册
-    const u = await this.em.findOne(User, { email: receiver });
-    if (!u) throw new Error('该邮箱未注册');
-
-    // 如果有，那就生成验证链接，以及把uuid存入数据库后面进行比对
-    const t_uuid = timeUuid();
-
-    u.verifyToken = t_uuid;
-    await this.em.flush();
-
-    const email = {
-      to: receiver,
-      subject: 'CatNook | 邮箱验证',
-      html: await emailTemplate(type, t_uuid),
-    };
-    return email;
-  }
-
-  // 验证邮箱地址（适用于忘记密码）
-  async verifyEmailLink(body: { code: string }) {
-    // 首先判断和数据库里面的是否相符
-    const dc = await this.em.findOne(User, { verifyToken: body.code });
-    if (!dc) throw new Error('验证链接已过期或不存在！');
-
-    // 取出code里面的时间
-    const date2 = Number(
-      body.code.substring(body.code.length - 13, body.code.length),
-    );
-    const date1 = new Date().getTime();
-
-    // 算出已经过去了10分钟没有
-    const d = Math.floor(Math.abs(date2 - date1) / 60000);
-    if (d > 10) {
-      dc.verifyToken = null;
-      await this.em.flush();
-      throw new Error('验证链接已过期！');
-    }
-
-    // 没有？那就是验证成功了
-    dc.verifyToken = null;
-    await this.em.flush();
-
-    return {
-      msg: '邮箱验证成功！',
-    };
-  }
-
-  // 重置密码
-  async resetPasswd(
-    body: Pick<RegisterDto, 'password'> & Pick<RegisterDto, 'code'>,
-  ) {
-    // 获取被重置密码的邮箱
-    const dc = await this.em.findOne(User, { verifyToken: body.code });
-    if (!dc) throw new Error('验证链接已过期或不存在！');
-
-    // 验证重置地址是否过期
-    await this.verifyEmailLink(body);
-
-    // OK，开始更新密码
-    // 由于 verifyEmailLink 已经把 verifyToken 清空了，所以这里直接更新密码即可
-    dc.password = bcrypt.hashSync(body.password, 10);
-    await this.em.flush();
-
-    return {
-      msg: '密码重置成功',
-    };
-  }
-
-  // 登录表单验证，顺便判断是用户名还是邮箱登录
-  loginValidateData(body: LoginDto): {
-    status: boolean;
-    type: 'email' | 'default';
-  } {
-    const uname = body.username;
-    const passwd = body.password;
-    const IS_EMAIL_REG = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (IS_EMAIL_REG.test(uname)) {
-      return {
-        status: IS_EMAIL_REG.test(uname) && PWD_REG.test(passwd),
-        type: 'email',
-      };
-    } else {
-      return {
-        status: UNAME_REG.test(uname) && PWD_REG.test(passwd),
-        type: 'default',
-      };
-    }
-  }
-
-  // 注册表单验证
-  async regValidateData(body: RegisterDto) {
-    const uname = body.username;
-    const passwd = body.password;
-
-    // 判断禁止的用户名
-    // TODO: 加一个禁止的表
-    if (uname === 'admin')
+    if (RESERVED_USERNAMES.has(username.toLowerCase())) {
       throw new HttpException('禁止该用户名', HttpStatus.EXPECTATION_FAILED);
-
-    return UNAME_REG.test(uname) && PWD_REG.test(passwd);
-  }
-
-  // 是否允许注册
-  async allowReg() {
-    const a = await this.em.findOne(Site, { optionName: 'allowReg' });
-
-    if (a && a.value === 'false') {
-      throw new HttpException(
-        '本站已关闭用户注册功能！',
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
-    } else {
-      return true;
     }
   }
 
-  parseCity(info: Record<string, string>) {
-    const l = [];
-
-    l.push(info.countryName);
-
-    if (info.regionName !== info.countryName) l.push(info.regionName);
-    if (info.cityName) l.push(info.cityName);
-
-    return l.join('-');
+  private async assertEmailAvailable(email: string) {
+    const existing = await this.em.findOne(User, { email });
+    if (existing) throw new BadRequestException('该邮箱已被注册！');
   }
 
-  // 记录登录IP
-  async recordLoginIP(req: Request, u: User) {
-    const ip = config.isCdn
-      ? (req.headers['x-forwarded-for'] as string).split(',')[0]
-      : config.isReverseProxy
-        ? req.headers['x-real-ip']
-        : req.socket.remoteAddress;
-    const loginTime = new Date();
+  private async assertUsernameAvailable(username: string) {
+    const existing = await this.em.findOne(User, { username });
+    if (existing) throw new BadRequestException('该用户名已被占用！');
+  }
 
+  private async comparePassword(password: string, hash?: string) {
+    if (hash) return await bcrypt.compare(password, hash);
+
+    // 用户不存在时同样执行一次 bcrypt，避免通过响应时间判断账号是否存在
+    this.dummyHashPromise ??= bcrypt.hash(randomToken(16), BCRYPT_ROUNDS);
+    await bcrypt.compare(password, await this.dummyHashPromise);
+    return false;
+  }
+
+  private regenerateSession(session: AppSession) {    return new Promise<void>((resolve, reject) => {
+      session.regenerate((error) => (error ? reject(error) : resolve()));
+    });
+  }
+
+  private destroySession(session: AppSession) {
+    return new Promise<void>((resolve, reject) => {
+      session.destroy((error) => (error ? reject(error) : resolve()));
+    });
+  }
+
+  // 记录登录 IP
+  async recordLoginIP(req: Request, user: User) {
+    const ip = req.ip ?? 'unknown';
+    const loginTime = new Date();
     const region = await Ip2RegionService.search(
-      String(ip),
+      ip,
       req.headers['cf-ipcountry'],
     );
-    const ua = useragent.parse(req.headers['user-agent']);
+    const ua = useragent.parse(req.headers['user-agent'] ?? '');
     const device = `${ua.os} / ${ua.browser} ${ua.version}`;
 
     const userIp = this.em.create(UserIp, {
-      uid: u.id,
-      ip: String(ip),
+      uid: user.id,
+      ip,
       location: region,
-      device: device,
+      device,
       time: loginTime,
     });
     await this.em.persist(userIp).flush();
 
-    return {
-      ip,
-      loginTime,
-    };
+    return { ip, loginTime };
   }
 }

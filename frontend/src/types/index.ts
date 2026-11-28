@@ -30,7 +30,7 @@ export interface UserInfo {
   role: string
   email: string
   regTime: string
-  apikey: string
+  apikey?: string | null
   verifyToken?: string
 
   // 管理员获取到的是 string

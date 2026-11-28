@@ -24,6 +24,7 @@ CatNook Account 的 OIDC 能力基于已有 OAuth2 授权码流程扩展，提�
   "jwksKeyId": "",
   "signingAlg": "RS256",
   "privateJwk": null,
+  "allowEphemeralKey": false,
   "accessTokenTtl": 3600,
   "idTokenTtl": 600,
   "refreshTokenTtl": 2592000,
@@ -37,7 +38,8 @@ CatNook Account 的 OIDC 能力基于已有 OAuth2 授权码流程扩展，提�
 - `authorizationEndpoint`: 授权页地址。如果授权页由前端路由承载，填前端地址，例如 `https://account.example.com/oauth2/authorize`。
 - `jwksKeyId`: JWKS 和 JWT Header 使用的 `kid`。可留空自动从公钥计算；固定 `privateJwk` 后也可以填一个稳定名字。
 - `signingAlg`: JWT 签名算法，当前建议保持 `RS256`。
-- `privateJwk`: JWT 签名私钥 JWK。开发环境可临时为 `null`，生产环境必须固定配置。
+- `privateJwk`: JWT 签名私钥 JWK。生产环境必须固定配置。
+- `allowEphemeralKey`: 是否允许在 `privateJwk` 为空时生成临时签名密钥。默认 `false`，此时后端会在启动阶段报错；仅本地开发可设为 `true`。
 - `accessTokenTtl`: Access Token 有效期，单位秒。
 - `idTokenTtl`: ID Token 有效期，单位秒。
 - `refreshTokenTtl`: Refresh Token 有效期，单位秒。
@@ -56,6 +58,7 @@ CatNook Account 的 OIDC 能力基于已有 OAuth2 授权码流程扩展，提�
   "jwksKeyId": "",
   "signingAlg": "RS256",
   "privateJwk": null,
+  "allowEphemeralKey": true,
   "accessTokenTtl": 3600,
   "idTokenTtl": 600,
   "refreshTokenTtl": 2592000,
@@ -64,7 +67,7 @@ CatNook Account 的 OIDC 能力基于已有 OAuth2 授权码流程扩展，提�
 }
 ```
 
-`privateJwk` 为 `null` 时，后端启动会生成临时签名密钥。这样适合本地调试，但服务重启后旧 token 会失效。
+`privateJwk` 为 `null` 且 `allowEphemeralKey` 为 `true` 时，后端启动会生成临时签名密钥。这样适合本地调试，但服务重启后旧 token 会失效。
 
 ## 生产环境示例
 
@@ -91,6 +94,7 @@ CatNook Account 的 OIDC 能力基于已有 OAuth2 授权码流程扩展，提�
     "use": "sig",
     "kid": "catnook-account-2026"
   },
+  "allowEphemeralKey": false,
   "accessTokenTtl": 3600,
   "idTokenTtl": 600,
   "refreshTokenTtl": 2592000,
@@ -99,7 +103,7 @@ CatNook Account 的 OIDC 能力基于已有 OAuth2 授权码流程扩展，提�
 }
 ```
 
-生产环境不要把 `privateJwk` 保持为 `null`，否则每次重启都会生成新的签名密钥，旧 token 和旧 JWKS 缓存都会失效。
+生产环境不要把 `privateJwk` 保持为 `null`，否则每次重启都会生成新的签名密钥，旧 token 和旧 JWKS 缓存都会失效。`allowEphemeralKey` 为 `false` 时，`privateJwk` 缺失会直接导致后端启动失败。
 
 ## 生成 privateJwk
 

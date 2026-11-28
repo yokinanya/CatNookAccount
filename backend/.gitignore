@@ -36,4 +36,8 @@ lerna-debug.log*
 yarn.lock
 config.json
 
+# 本地构建后复制进来的前端产物
+/public
+
 ipipfree.ipdb
+*.tsbuildinfo

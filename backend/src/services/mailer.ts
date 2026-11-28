@@ -1,24 +1,36 @@
 import { Injectable } from '@nestjs/common';
 import nodemailer from 'nodemailer';
-import smtpTransport from 'nodemailer-smtp-transport';
 import config from './config';
+import type { MailPayload } from '@/modules/auth/auth.interface';
+
+const MAX_POOL_CONNECTIONS = 3;
+const CONNECTION_TIMEOUT_MS = 10_000;
+const GREETING_TIMEOUT_MS = 10_000;
+const SOCKET_TIMEOUT_MS = 20_000;
 
 @Injectable()
 export class MailerService {
-  private transporter: nodemailer.Transporter;
+  private readonly transporter: nodemailer.Transporter;
 
   constructor() {
-    this.transporter = nodemailer.createTransport(
-      smtpTransport(config.smtpConfig),
-    );
+    this.transporter = nodemailer.createTransport({
+      host: config.smtpConfig.host,
+      port: config.smtpConfig.port,
+      auth: config.smtpConfig.auth,
+      pool: true,
+      maxConnections: MAX_POOL_CONNECTIONS,
+      connectionTimeout: CONNECTION_TIMEOUT_MS,
+      greetingTimeout: GREETING_TIMEOUT_MS,
+      socketTimeout: SOCKET_TIMEOUT_MS,
+    });
   }
 
-  async sendVerificationEmail(email: any) {
-    const mailOptions: nodemailer.SendMailOptions = {
+  async send(mail: MailPayload) {
+    await this.transporter.sendMail({
       from: config.smtpConfig.auth.user,
-      ...email,
-    };
-
-    await this.transporter.sendMail(mailOptions);
+      to: mail.to,
+      subject: mail.subject,
+      html: mail.html,
+    });
   }
 }

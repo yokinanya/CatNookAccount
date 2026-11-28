@@ -31,7 +31,12 @@ const handleOk = async () => {
     const { valid } = await form.value.validate()
     if (!valid) return
     btnLoading.value = true
-    const { msg } = await updateUInfoApi('password', formData.value as any)
+    const { msg } = await updateUInfoApi('password', {
+      password: {
+        old: formData.value.password.old,
+        new: formData.value.password.new
+      }
+    })
     await getUserInfo()
     showMsg(msg, 'green')
     handleCancel()

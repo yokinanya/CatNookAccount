@@ -1,59 +1,71 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import fs from 'fs-extra';
-import Handlebars from 'handlebars';
+import Handlebars, { TemplateDelegate } from 'handlebars';
 import mjml2html from 'mjml';
 import { EMAIL_REG, PWD_REG } from 'src/modules/auth/auth.dto';
 
+const LOWER_CASE_CHARS = 'abcdefghijklmnopqrstuvwxyz';
+const UPPER_CASE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const NUMERIC_CHARS = '0123456789';
+const ALL_CHARS = LOWER_CASE_CHARS + UPPER_CASE_CHARS + NUMERIC_CHARS;
+const MIN_RANDOM_STRING_LENGTH = 3;
+const DEFAULT_TOKEN_BYTES = 32;
+const NUMERIC_CODE_BOUND = 10;
+
+const templateCache = new Map<string, TemplateDelegate>();
+
+const pickChar = (chars: string) => chars[randomInt(chars.length)];
+
+/**
+ * 生成包含小写、大写、数字的随机字符串。
+ * 使用 CSPRNG，可用于 client secret、授权码、refresh token 等安全敏感场景。
+ */
 export const randomString = (length: number) => {
-  const lowerCaseChars = 'abcdefghijklmnopqrstuvwxyz';
-  const upperCaseChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const numericChars = '0123456789';
-
-  let randomString = '';
-
-  // 添加一个小写字母
-  randomString +=
-    lowerCaseChars[Math.floor(Math.random() * lowerCaseChars.length)];
-  // 添加一个大写字母
-  randomString +=
-    upperCaseChars[Math.floor(Math.random() * upperCaseChars.length)];
-  // 添加一个数字
-  randomString += numericChars[Math.floor(Math.random() * numericChars.length)];
-
-  const remainingChars = lowerCaseChars + upperCaseChars + numericChars;
-
-  for (let i = 3; i < length; i++) {
-    const randomIndex = Math.floor(Math.random() * remainingChars.length);
-    randomString += remainingChars[randomIndex];
+  if (!Number.isInteger(length) || length < MIN_RANDOM_STRING_LENGTH) {
+    throw new Error(`randomString 长度必须是不小于 ${MIN_RANDOM_STRING_LENGTH} 的整数`);
   }
 
-  // 将字符串随机排序以确保随机性
-  return randomString
-    .split('')
-    .sort(() => 0.5 - Math.random())
-    .join('');
-};
-
-export const objIsEmpty = (obj: object) => {
-  return Object.values(obj).every((value) => value == null || value === '');
-};
-
-// 判断对象数据是否合法
-export async function isSafeData(body: { [propName: string]: any }) {
-  // const strReg = /^(?!.*[`"']).*$/;
-  const strReg = /^[^`"'\x5C]*$/;
-  for (const key in body) {
-    if (Object.hasOwnProperty.call(body, key)) {
-      const value = body[key] as string;
-      if (!strReg.test(value)) {
-        throw new Error('数据不合法！');
-      }
-      if (typeof value === 'object') {
-        this.isSafeData(value);
-      }
-    }
+  const chars = [pickChar(LOWER_CASE_CHARS), pickChar(UPPER_CASE_CHARS), pickChar(NUMERIC_CHARS)];
+  while (chars.length < length) {
+    chars.push(pickChar(ALL_CHARS));
   }
-}
+
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return chars.join('');
+};
+
+export const randomToken = (bytes = DEFAULT_TOKEN_BYTES) =>
+  randomBytes(bytes).toString('base64url');
+
+export const randomNumericCode = (length: number) => {
+  if (!Number.isInteger(length) || length <= 0) {
+    throw new Error('验证码长度必须是正整数');
+  }
+
+  let code = '';
+  for (let i = 0; i < length; i++) {
+    code += String(randomInt(NUMERIC_CODE_BOUND));
+  }
+  return code;
+};
+
+// 定长字符串比较，避免通过响应时间推断内容
+export const timingSafeEqualString = (a: string, b: string) => {
+  const left = Buffer.from(a ?? '', 'utf8');
+  const right = Buffer.from(b ?? '', 'utf8');
+
+  if (left.length !== right.length) {
+    timingSafeEqual(left, left);
+    return false;
+  }
+
+  return timingSafeEqual(left, right);
+};
 
 // 校验邮箱格式
 export const isEmail = (email: string) => {
@@ -71,13 +83,17 @@ export const validatePassword = (passwd: string) => {
   return true;
 };
 
-// 邮箱模板
 export async function emailTemplate(type: string, v: string) {
-  const file = `template/email/${type}.mjml`;
-  const template = Handlebars.compile(await fs.readFile(file, 'utf8'));
-  const output = await mjml2html(
-    template({ v, year: new Date().getFullYear() }),
-  );
+  if (!templateCache.has(type)) {
+    const file = `template/email/${type}.mjml`;
+    templateCache.set(
+      type,
+      Handlebars.compile(await fs.readFile(file, 'utf8')),
+    );
+  }
+
+  const template = templateCache.get(type);
+  const output = await mjml2html(template({ v, year: new Date().getFullYear() }));
   return output.html;
 }
 
@@ -100,27 +116,7 @@ export const uint8ArrayToBase64 = (u8: Uint8Array) => {
   return btoa(binary);
 };
 
-export const validateSearchQuery = (_page: string, _pageSize: string) => {
-  if (
-    !_page ||
-    _page === '0' ||
-    !_pageSize ||
-    _pageSize === '0' ||
-    isNaN(Number(_page)) ||
-    isNaN(Number(_pageSize)) ||
-    Number(_page) <= 0 ||
-    Number(_pageSize) < -2 ||
-    Number(_pageSize) === 0
-  )
-    throw new HttpException('参数有误', HttpStatus.EXPECTATION_FAILED);
-
-  return {
-    page: Number(_page),
-    pageSize: Number(_pageSize),
-  };
-};
-
-// 转义SQL的通配符以防止SQL注入
+// 转义 SQL 的通配符以防止 SQL 注入
 export const escapeWildcards = (searchTerm: string): string => {
   if (!searchTerm) return searchTerm;
   // 转义 % 和 _ 字符

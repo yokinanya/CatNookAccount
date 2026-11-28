@@ -23,7 +23,7 @@ export const getUserInfoApi = async () => {
 // 修改用户信息（普通用户）
 export const updateUInfoApi = async (
   type: 'name' | 'email' | 'password' | 'apikey',
-  formData: { [propName: string]: string }
+  formData: { [propName: string]: unknown }
 ) => {
   const { data }: { data: NyaResponse } = await axios.put(
     `${baseURL}/update/${type}?t_=${Date.now()}`,

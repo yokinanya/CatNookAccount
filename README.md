@@ -42,7 +42,9 @@ createdb nyancy_account
 psql -d nyancy_account -f backend/sql/nya_normal.sql
 ```
 
-然后在 `backend/config.json` 中配置 `database.host`、`database.port`、`database.user`、`database.password` 和 `database.database`。
+该 SQL 文件可以重复执行：表与索引都是 `IF NOT EXISTS`，新增列使用 `ADD COLUMN IF NOT EXISTS`。
+
+然后复制 `deploy/backend/config.example.json` 为 `backend/config.json`，配置 `database`、`session.secret`、`security.allowedOrigins`、`webAuthn` 和 `oidc`。后端启动时会校验配置，缺少必填项会直接报错退出。
 
 创建首个用户后，可以把指定 uid 配置为管理员，默认 uid 为 `1`：
 

@@ -1,13 +1,32 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { QueryOrder } from '@mikro-orm/core';
 import bcrypt from 'bcryptjs';
 import { UserService } from './user.service';
+import { User } from '@/entities/User';
+import { db } from '@/services/postgres';
+import { escapeWildcards } from '@/Utils';
+import { toAdminUserPayload } from '@/Utils/user';
 import {
   DeleteUserAdminDto,
   LoginLogDto,
   UpdateUserAdminDto,
 } from './user.dto';
-import { escapeWildcards } from '@/Utils';
+
+const BCRYPT_ROUNDS = 10;
+const BANNED_STATUS = -1;
+
+const REVOKE_SESSIONS_SQL = `delete from "user_session" where "sess"->>'uid' = $1`;
+const REVOKE_ACCESS_TOKENS_SQL = `update "oauth_access_tokens"
+  set "revokedAt" = now(), "updatedAt" = now()
+  where "userId" = $1 and "revokedAt" is null`;
+const REVOKE_REFRESH_TOKENS_SQL = `update "oauth_refresh_tokens"
+  set "revokedAt" = now()
+  where "userId" = $1 and "revokedAt" is null`;
+const REVOKE_AUTH_CODES_SQL = `delete from "oauth_auth_codes" where "userId" = $1`;
 
 @Injectable()
 export class UserAdminService extends UserService {
@@ -19,7 +38,7 @@ export class UserAdminService extends UserService {
     sortDesc: boolean,
     search: string,
   ) {
-    const where: any = {};
+    const where: Record<string, any> = {};
     if (search) {
       const escapedSearch = escapeWildcards(search);
       where['$or'] = [
@@ -38,20 +57,6 @@ export class UserAdminService extends UserService {
       [sortBy || 'id']: sortDesc ? QueryOrder.DESC : QueryOrder.ASC,
     };
 
-    if (pageSize == -1) {
-      const [users, count] = await this.userRepository.findAndCount(where, {
-        orderBy,
-      });
-      return {
-        msg: '获取成功',
-        data: {
-          totalCount: count,
-          totalPages: 1,
-          users,
-        },
-      };
-    }
-
     const [users, count] = await this.userRepository.findAndCount(where, {
       orderBy,
       limit: pageSize,
@@ -63,7 +68,7 @@ export class UserAdminService extends UserService {
       data: {
         totalCount: count,
         totalPages: Math.ceil(count / pageSize),
-        users,
+        users: users.map((user) => toAdminUserPayload(user)),
       },
     };
   }
@@ -71,103 +76,66 @@ export class UserAdminService extends UserService {
   // 更新指定用户信息
   async update_(body: UpdateUserAdminDto) {
     const user = await this.userRepository.findOne({ id: body.id });
-    if (!user) throw new Error('User not found');
+    if (!user) throw new NotFoundException('User not found');
 
     if (user.username !== body.username) {
       await this.validateUName(body.username);
       const existing = await this.userRepository.findOne({
         username: body.username,
       });
-      if (existing) throw new Error('该用户名已被占用，请换一个新的');
+      if (existing) throw new BadRequestException('该用户名已被占用，请换一个新的');
     }
 
     if (body.password && body.password !== user.password) {
-      user.password = bcrypt.hashSync(body.password, 10);
+      user.password = await bcrypt.hash(body.password, BCRYPT_ROUNDS);
     }
 
-    if (body.apikey === 'true') {
-      let apikey;
-      let isUnique = false;
-      while (!isUnique) {
-        apikey = this.createApiKey(32);
-        const existingUser = await this.userRepository.findOne({ apikey });
-        if (!existingUser) {
-          isUnique = true;
-        }
-      }
-      user.apikey = apikey;
-    } else if (body.apikey === 'false') {
-      user.apikey = 'undefined';
-    }
-
+    await this.applyApikey(user, body.apikey);
     user.username = body.username;
     user.email = body.email;
     user.status = Number(body.status);
     user.role = body.role;
-
     await this.em.flush();
 
-    return {
-      msg: '更新成功',
-    };
+    if (user.status === BANNED_STATUS) {
+      await this.revokeAccess(user.id);
+    }
+
+    return { msg: '更新成功' };
   }
 
   // 删除用户
   async delete(body: DeleteUserAdminDto) {
     const user = await this.userRepository.findOne({ id: body.id });
     if (user) {
+      await this.revokeAccess(user.id);
       await this.em.removeAndFlush(user);
     }
-    return {
-      msg: '删除成功',
-    };
+
+    return { msg: '删除成功' };
   }
 
   // 登录日志
-  async adminLoginLog(q: LoginLogDto) {
-    const { page, pageSize, sortBy, sortDesc, search } = q;
+  async adminLoginLog(query: LoginLogDto) {
+    return await this.paginateLoginLogs({}, query);
+  }
 
-    const where: any = {};
-    if (search) {
-      const escapedSearch = escapeWildcards(search);
-      where['$or'] = [
-        { ip: { $like: `%${escapedSearch}%` } },
-        { location: { $like: `%${escapedSearch}%` } },
-        { device: { $like: `%${escapedSearch}%` } },
-      ];
+  private async applyApikey(user: User, apikey?: string) {
+    if (apikey === 'true') {
+      user.apikey = await this.generateApiKey();
+      return;
     }
 
-    const orderBy = {
-      [sortBy || 'id']: sortDesc ? QueryOrder.DESC : QueryOrder.ASC,
-    };
-
-    if (pageSize == -1) {
-      const [records, count] = await this.userIpRepository.findAndCount(where, {
-        orderBy,
-      });
-      return {
-        msg: '获取成功',
-        data: {
-          totalCount: count,
-          totalPages: 1,
-          records,
-        },
-      };
+    if (apikey === 'false' || apikey === '') {
+      user.apikey = undefined;
     }
+  }
 
-    const [records, count] = await this.userIpRepository.findAndCount(where, {
-      orderBy,
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    });
-
-    return {
-      msg: '获取成功',
-      data: {
-        totalCount: count,
-        totalPages: Math.ceil(count / pageSize),
-        records,
-      },
-    };
+  // 封禁或删除用户时立即失效其会话与已签发的 OAuth2 凭据
+  private async revokeAccess(uid: number) {
+    await db.query(REVOKE_SESSIONS_SQL, [String(uid)]);
+    await db.query(REVOKE_ACCESS_TOKENS_SQL, [uid]);
+    await db.query(REVOKE_REFRESH_TOKENS_SQL, [uid]);
+    await db.query(REVOKE_AUTH_CODES_SQL, [uid]);
   }
 }

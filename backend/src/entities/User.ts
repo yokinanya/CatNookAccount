@@ -20,6 +20,9 @@ export class User {
   @Property({ nullable: true })
   email?: string;
 
+  @Property({ nullable: true, fieldName: 'emailVerified' })
+  emailVerified?: boolean;
+
   @Property({ length: 60, nullable: true, fieldName: 'regTime' })
   regTime?: string;
 

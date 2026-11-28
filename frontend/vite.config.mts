@@ -10,9 +10,8 @@ export default defineConfig({
     host: true,
     port: 1240,
     proxy: {
-      '/v1': {
-        target: 'http://127.0.0.1:1239/api',
-        rewrite: (path) => path.replace(/^\/v1/, ''),
+      '/api': {
+        target: 'http://127.0.0.1:1239',
         changeOrigin: true,
         ws: true
       },

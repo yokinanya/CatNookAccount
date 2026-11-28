@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UserController } from './user.controller';
 import { UserService } from './user.service';
 import { UserAdminService } from './user.admin.service';
+import { UserPasskeyService } from './user.passkey.service';
 
 describe('UserController', () => {
   let controller: UserController;
@@ -12,6 +13,7 @@ describe('UserController', () => {
       providers: [
         { provide: UserService, useValue: {} },
         { provide: UserAdminService, useValue: {} },
+        { provide: UserPasskeyService, useValue: {} },
       ],
     }).compile();
 

@@ -8,21 +8,43 @@ import {
   IsBoolean,
   IsNotEmpty,
   IsEmail,
+  IsPositive,
   ValidateNested,
-  Length,
+  Matches,
+  Max,
+  Min,
+  MinLength,
+  MaxLength,
   IsObject,
 } from 'class-validator';
 import { User } from '@/entities/User';
 import type { RegistrationResponseJSON } from '@simplewebauthn/types';
+import { PWD_REG, UNAME_REG } from '@/modules/auth/auth.dto';
+
+export const MAX_PAGE_SIZE = 100;
+export const MAX_PAGE_NUMBER = 100_000;
+
+const MIN_PASSWORD_LENGTH = 6;
+const MAX_PASSWORD_LENGTH = 20;
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+const toBoolean = ({ value }: { value: unknown }) =>
+  value === 'true' || value === true;
 
 export class UserListDto {
   @IsOptional()
   @IsInt()
+  @Min(1)
+  @Max(MAX_PAGE_NUMBER)
   @Type(() => Number)
   page: number = 1;
 
   @IsOptional()
   @IsInt()
+  @Min(1)
+  @Max(MAX_PAGE_SIZE)
   @Type(() => Number)
   pageSize: number = 10;
 
@@ -30,20 +52,18 @@ export class UserListDto {
   @IsIn([
     'id',
     'username',
-    'password',
     'status',
     'role',
     'email',
     'regTime',
     'apikey',
-    'verifyToken',
     'authDevice',
   ])
   sortBy?: keyof User;
 
   @IsOptional()
   @IsBoolean({ message: ERR_UNSUPPORTED_DATA_TYPE })
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(toBoolean)
   sortDesc: boolean = false;
 
   @IsOptional()
@@ -52,16 +72,19 @@ export class UserListDto {
 }
 
 export class UpdateNameDto {
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
-  @Length(4, 16)
+  @Matches(UNAME_REG, { message: '用户名不符合规范' })
   username: string;
 }
 
 export class UpdateEmailDto {
+  @Transform(trimString)
   @IsEmail()
   email: string;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   code: string;
@@ -72,8 +95,11 @@ class PasswordPair {
   @IsNotEmpty()
   old: string;
 
+  @Transform(trimString)
   @IsString()
-  @IsNotEmpty()
+  @Matches(PWD_REG, { message: '密码不符合规范' })
+  @MinLength(MIN_PASSWORD_LENGTH)
+  @MaxLength(MAX_PASSWORD_LENGTH)
   new: string;
 }
 
@@ -98,21 +124,25 @@ export class DeleteWanDto {
 export class LoginLogDto {
   @IsOptional()
   @IsInt()
+  @Min(1)
+  @Max(MAX_PAGE_NUMBER)
   @Type(() => Number)
   page: number = 1;
 
   @IsOptional()
   @IsInt()
+  @Min(1)
+  @Max(MAX_PAGE_SIZE)
   @Type(() => Number)
   pageSize: number = 10;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['id', 'ip', 'location', 'device', 'time'])
   sortBy?: string;
 
   @IsOptional()
   @IsBoolean()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(toBoolean)
   sortDesc: boolean = false;
 
   @IsOptional()
@@ -122,24 +152,27 @@ export class LoginLogDto {
 
 export class UpdateUserAdminDto {
   @IsInt()
+  @IsPositive()
   id: number;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
-  @Length(4, 16)
+  @Matches(UNAME_REG, { message: '用户名不符合规范' })
   username: string;
 
   @IsOptional()
   @IsString()
   password?: string;
 
+  @Transform(trimString)
   @IsEmail()
   email: string;
 
   @IsInt()
   status: number;
 
-  @IsString()
+  @IsIn(['default', 'admin'])
   role: string;
 
   @IsOptional()
@@ -149,6 +182,7 @@ export class UpdateUserAdminDto {
 
 export class DeleteUserAdminDto {
   @IsInt()
+  @IsPositive()
   id: number;
 }
 
@@ -169,6 +203,6 @@ export class VerifyRegistrationDto implements RegistrationResponseJSON {
   @IsObject()
   clientExtensionResults: any;
 
-  @IsString()
+  @IsIn(['public-key'])
   type: 'public-key';
 }

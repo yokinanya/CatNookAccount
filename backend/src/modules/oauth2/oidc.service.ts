@@ -17,6 +17,8 @@ import { GLOBAL_PREFIX } from '@/types/const';
 
 type Jwk = Record<string, any>;
 
+const PRIVATE_JWK_FIELDS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth'];
+
 interface OidcKeySet {
   kid: string;
   privateKey: KeyLike;
@@ -274,7 +276,10 @@ export class OidcService {
   }
 
   private toPublicJwk(privateJwk: Jwk) {
-    const { d, p, q, dp, dq, qi, oth, ...publicJwk } = privateJwk;
+    const publicJwk = { ...privateJwk };
+    for (const field of PRIVATE_JWK_FIELDS) {
+      delete publicJwk[field];
+    }
     return publicJwk;
   }
 

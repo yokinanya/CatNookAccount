@@ -19,7 +19,14 @@ import (
 	"github.com/oschwald/geoip2-golang"
 )
 
-const unknown = "Unknown"
+const (
+	unknown = "Unknown"
+
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 15 * time.Second
+	writeTimeout      = 15 * time.Second
+	idleTimeout       = 60 * time.Second
+)
 
 type config struct {
 	Addr             string
@@ -72,7 +79,10 @@ func main() {
 	server := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           requestLogger(mux),
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 	}
 
 	go func() {

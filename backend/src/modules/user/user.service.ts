@@ -1,44 +1,40 @@
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
-import { InjectRepository } from '@mikro-orm/nestjs';
-import { EntityRepository, QueryOrder, EntityManager } from '@mikro-orm/core';
-import { User } from 'src/entities/User';
-import { UserIp } from 'src/entities/UserIp';
-import bcrypt from 'bcryptjs';
-import type { UpdateType } from './user.interface';
 import {
-  base64ToUint8Array,
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { EntityManager, EntityRepository, QueryOrder } from '@mikro-orm/core';
+import { InjectRepository } from '@mikro-orm/nestjs';
+import bcrypt from 'bcryptjs';
+import type { AppSession } from '@/types/session';
+import { User } from '@/entities/User';
+import { UserIp } from '@/entities/UserIp';
+import { AuthMailService } from '@/modules/auth/auth.mail.service';
+import { UNAME_REG } from '@/modules/auth/auth.dto';
+import {
   escapeWildcards,
   isEmail,
-  uint8ArrayToBase64,
-  validatePassword,
-} from 'src/Utils';
-import { AuthService as AuthServices } from 'src/modules/auth/auth.service';
+  randomString,
+} from '@/Utils';
+import { toPublicUserPayload } from '@/Utils/user';
 import {
-  // Registration
-  generateRegistrationOptions,
-  verifyRegistrationResponse,
-} from '@simplewebauthn/server';
-import type {
-  GenerateRegistrationOptionsOpts,
-  VerifiedRegistrationResponse,
-  VerifyRegistrationResponseOpts,
-} from '@simplewebauthn/server';
-import type { AuthenticatorDevice } from '@simplewebauthn/types';
-import config from 'src/services/config';
-import {
-  DeleteWanDto,
   LoginLogDto,
   UpdateApikeyDto,
   UpdateEmailDto,
   UpdateNameDto,
   UpdatePasswordDto,
-  VerifyRegistrationDto,
 } from './user.dto';
+
+const BCRYPT_ROUNDS = 10;
+const API_KEY_LENGTH = 32;
+const API_KEY_MAX_ATTEMPTS = 5;
 
 @Injectable()
 export class UserService {
   constructor(
-    readonly AuthService: AuthServices,
+    readonly authMailService: AuthMailService,
     @InjectRepository(User)
     readonly userRepository: EntityRepository<User>,
     @InjectRepository(UserIp)
@@ -47,302 +43,125 @@ export class UserService {
   ) {}
 
   // 获取当前用户信息
-  async info(session: Record<string, any>) {
-    const user = await this.userRepository.findOne({ id: session.uid });
-    if (!user) {
-      throw new Error('User not found');
-    }
+  async info(session: AppSession) {
+    const user = await this.getOwnUser(session.uid);
 
-    const lastLoginIp = await this.userIpRepository.findOne(
-      { uid: session.uid },
+    const lastLogin = await this.userIpRepository.findOne(
+      { uid: user.id },
       { orderBy: { time: QueryOrder.DESC } },
     );
 
-    const r: User & {
-      lastLoginTime: Date;
-      lastLoginIp: string;
-    } = {
-      ...user,
-      lastLoginIp: lastLoginIp?.ip,
-      lastLoginTime: lastLoginIp?.time,
-    };
-
-    // 删除敏感信息
-    delete r.password;
-    delete r.verifyToken;
-    r.authDevice
-      ? (r.authDevice = JSON.parse(r.authDevice).map((obj: any) => ({
-          credentialID: obj.credentialID,
-        })))
-      : (r.authDevice = null);
-
-    // 然后再返回
     return {
       msg: '获取成功',
-      data: r,
+      data: {
+        ...toPublicUserPayload(user),
+        lastLoginIp: lastLogin?.ip,
+        lastLoginTime: lastLogin?.time,
+      },
     };
-  }
-
-  // 根据更新类型来更新用户信息
-  async update(session: Record<string, any>, type: UpdateType, body: any) {
-    switch (type) {
-      case 'name': {
-        return await this.updateName(session, body as UpdateNameDto);
-      }
-      case 'email': {
-        return await this.updateEmail(session, body as UpdateEmailDto);
-      }
-      case 'password': {
-        return await this.updatePassword(session, body as UpdatePasswordDto);
-      }
-      case 'apikey': {
-        return await this.updateApikey(session, body as UpdateApikeyDto);
-      }
-      default: {
-        throw new Error('未知的类型');
-      }
-    }
   }
 
   // 更新用户名
-  async updateName(session: Record<string, any>, body: UpdateNameDto) {
-    const s = await this.userRepository.findOne({ email: session.email });
-    if (!s) throw new Error('User not found');
+  async updateName(session: AppSession, body: UpdateNameDto) {
+    const user = await this.getOwnUser(session.uid);
 
-    if (s.username === body.username)
-      throw new Error('与原用户名相符，无需更改');
-    await this.validateUName(body.username as string);
-    const n = await this.userRepository.findOne({ username: body.username });
+    if (user.username === body.username) {
+      throw new BadRequestException('与原用户名相符，无需更改');
+    }
 
-    if (n) throw new Error('该用户名已被占用，请换一个新的');
-    s.username = body.username;
+    await this.validateUName(body.username);
+    const existing = await this.userRepository.findOne({
+      username: body.username,
+    });
+    if (existing) throw new BadRequestException('该用户名已被占用，请换一个新的');
 
-    await this.delete_wan(session, true);
-
+    user.username = body.username;
+    // 用户名变更后旧的 PassKey 绑定信息不再可信，需要重新注册
+    user.authDevice = undefined;
     await this.em.flush();
-    return {
-      msg: '更新用户名成功',
-    };
+
+    return { msg: '更新用户名成功' };
   }
 
   // 更新邮箱
-  async updateEmail(session: Record<string, any>, body: UpdateEmailDto) {
-    // 验证邮箱格式
+  async updateEmail(session: AppSession, body: UpdateEmailDto) {
     isEmail(body.email);
 
-    if (!body.code) throw new Error('请输入验证码');
-
-    // 验证验证码是否正确
-    await this.AuthService.verifyEmailCode(
+    await this.authMailService.verifyCode(
       session,
       body.email,
       body.code,
       'changeEmail',
     );
 
-    const n = await this.userRepository.findOne({ email: body.email });
-    if (n) throw new Error('该邮箱已被其他用户绑定，请换一个新的');
+    const existing = await this.userRepository.findOne({ email: body.email });
+    if (existing) {
+      throw new BadRequestException('该邮箱已被其他用户绑定，请换一个新的');
+    }
 
-    const user = await this.userRepository.findOne({ id: session.uid });
-    if (!user) throw new Error('User not found');
-
+    const user = await this.getOwnUser(session.uid);
     user.email = body.email;
+    user.emailVerified = true;
+    user.authDevice = undefined;
     await this.em.flush();
 
-    session['email'] = body.email;
-    await this.delete_wan(session, true);
-    return {
-      msg: '更新邮箱成功',
-    };
+    session.email = body.email;
+    return { msg: '更新邮箱成功' };
   }
 
   // 更新密码
-  async updatePassword(session: Record<string, any>, body: UpdatePasswordDto) {
-    const s = await this.userRepository.findOne({ id: session.uid });
-    if (!s) throw new Error('User not found');
+  async updatePassword(session: AppSession, body: UpdatePasswordDto) {
+    const user = await this.getOwnUser(session.uid);
+    if (!user.password) throw new BadRequestException('未设置密码');
 
-    if (!s.password) throw new Error('未设置密码');
-    const compareResult = bcrypt.compareSync(body.password.old, s.password);
-    if (!compareResult) throw new Error('原密码错误');
-    validatePassword(body.password.new);
-    body.password.new = bcrypt.hashSync(body.password.new, 10);
+    const matched = await bcrypt.compare(body.password.old, user.password);
+    if (!matched) throw new BadRequestException('原密码错误');
 
-    s.password = body.password.new;
+    user.password = await bcrypt.hash(body.password.new, BCRYPT_ROUNDS);
     await this.em.flush();
 
-    return {
-      msg: '更新密码成功',
-    };
+    return { msg: '更新密码成功' };
   }
 
   // 更新 Apikey
-  async updateApikey(session: Record<string, any>, body: UpdateApikeyDto) {
-    const user = await this.userRepository.findOne({ id: session.uid });
-    if (!user) throw new Error('User not found');
+  async updateApikey(session: AppSession, body: UpdateApikeyDto) {
+    const user = await this.getOwnUser(session.uid);
 
-    if (body.apikey === 'true') {
-      let apikey;
-      let isUnique = false;
-      while (!isUnique) {
-        apikey = this.createApiKey(32);
-        const existingUser = await this.userRepository.findOne({ apikey });
-        if (!existingUser) {
-          isUnique = true;
-        }
-      }
-      user.apikey = apikey;
-    } else {
-      user.apikey = 'undefined';
-    }
+    user.apikey =
+      body.apikey === 'true' ? await this.generateApiKey() : undefined;
     await this.em.flush();
 
-    return {
-      msg: '更新 Apikey 成功',
-    };
-  }
-
-  // 生成 PassKey 配置项
-  async genRegOpt(session: Record<string, any>) {
-    const { data: u } = await this.info_(session.uid);
-
-    let devices: AuthenticatorDevice[] = [];
-    if (u.authDevice) devices = JSON.parse(u.authDevice);
-
-    const opts: GenerateRegistrationOptionsOpts = {
-      rpName: config.webAuthn.rpName,
-      rpID: config.webAuthn.rpID,
-      userID: String(u.id),
-      userName: u.username,
-      timeout: 100000,
-      attestationType: 'none',
-      /**
-       * Passing in a user's list of already-registered authenticator IDs here prevents users from
-       * registering the same device multiple times. The authenticator will simply throw an error in
-       * the browser if it's asked to perform registration when one of these ID's already resides
-       * on it.
-       * 在这里传入用户的已注册验证器ID列表可以防止用户多次注册同一设备。
-       * 如果在其中一个ID已经存在的情况下，验证器被要求执行注册，那么它只会在浏览器中抛出一个错误。
-       */
-      excludeCredentials: devices.map((dev: any) => ({
-        id: base64ToUint8Array(dev.credentialID),
-        type: 'public-key',
-        transports: dev.transports,
-      })),
-      authenticatorSelection: {
-        residentKey: 'preferred',
-        userVerification: 'preferred',
-      },
-      /**
-       * Support the two most common algorithms: ES256, and RS256
-       */
-      supportedAlgorithmIDs: [-7, -257],
-    };
-
-    const options = await generateRegistrationOptions(opts);
-
-    session['NyaChallenge'] = options.challenge;
-
-    return {
-      msg: '获取成功',
-      data: options,
-    };
-  }
-
-  // 验证PassKey
-  async vRegOpt(session: Record<string, any>, body: VerifyRegistrationDto) {
-    const { data: u } = await this.info_(session.uid);
-
-    let devices: AuthenticatorDevice[] = [];
-    if (u.authDevice) devices = JSON.parse(u.authDevice);
-
-    let verification: VerifiedRegistrationResponse;
-    try {
-      const opts: VerifyRegistrationResponseOpts = {
-        response: body,
-        expectedChallenge: session['NyaChallenge'],
-        expectedOrigin: config.webAuthn.expectedOrigin,
-        expectedRPID: config.webAuthn.rpID,
-        requireUserVerification: false,
-      };
-      verification = await verifyRegistrationResponse(opts);
-    } catch (err: any) {
-      console.error(err);
-      throw new Error(err.message);
-    }
-
-    const { verified, registrationInfo } = verification;
-
-    if (verified && registrationInfo) {
-      const { credentialPublicKey, credentialID, counter } = registrationInfo;
-
-      // 诶嘿，魔法~
-      const newDevice: any = {
-        credentialPublicKey: uint8ArrayToBase64(credentialPublicKey),
-        credentialID: uint8ArrayToBase64(credentialID),
-        counter,
-        transports: body.response.transports,
-      };
-      devices.push(newDevice);
-
-      const user = await this.userRepository.findOne({ id: session.uid });
-      if (!user) throw new Error('User not found');
-      user.authDevice = JSON.stringify(devices);
-      await this.em.flush();
-    }
-
-    session['NyaChallenge'] = undefined;
-
-    return {
-      msg: '验证成功',
-      data: { verified },
-    };
-  }
-
-  // 删除单个PassKey
-  async delete_wan(
-    session: Record<string, any>,
-    deleteAll = false,
-    body?: DeleteWanDto,
-  ) {
-    const { data: u } = await this.info_(session.uid);
-    const devices: AuthenticatorDevice[] = u.authDevice
-      ? JSON.parse(u.authDevice)
-      : [];
-
-    if (!deleteAll && devices.length === 0)
-      throw new Error('未绑定任何PassKey');
-
-    let filterDevices;
-    if (body) {
-      filterDevices = devices.filter(
-        (a: any) => a.credentialID !== body.credentialID,
-      );
-    }
-
-    const user = await this.userRepository.findOne({ id: session.uid });
-    if (!user) throw new Error('User not found');
-
-    user.authDevice = deleteAll
-      ? undefined
-      : filterDevices.length === 0
-        ? undefined
-        : JSON.stringify(filterDevices);
-    await this.em.flush();
-
-    return {
-      msg: '删除成功',
-    };
+    return { msg: '更新 Apikey 成功' };
   }
 
   // 登录日志
-  async loginLog(session: Record<string, any>, queryDto: LoginLogDto) {
-    const { page, pageSize, sortBy, sortDesc, search } = queryDto;
+  async loginLog(session: AppSession, query: LoginLogDto) {
+    return await this.paginateLoginLogs({ uid: session.uid }, query);
+  }
 
-    if (page <= 0 || pageSize < -1 || pageSize === 0) {
-      throw new HttpException('参数有误', HttpStatus.EXPECTATION_FAILED);
+  // （管理员接口）根据 UID 获取用户信息
+  async info_(uid: number) {
+    const user = await this.userRepository.findOne({ id: uid });
+    return { msg: '获取成功', data: user };
+  }
+
+  // 用户名格式验证
+  async validateUName(uname: string) {
+    if (!UNAME_REG.test(uname)) {
+      throw new HttpException(
+        '用户名或密码不符合规范',
+        HttpStatus.EXPECTATION_FAILED,
+      );
     }
+    return true;
+  }
 
-    const where: any = { uid: session['uid'] };
+  protected async paginateLoginLogs(
+    where: Record<string, any>,
+    query: LoginLogDto,
+  ) {
+    const { page, pageSize, sortBy, sortDesc, search } = query;
+
     if (search) {
       const escapedSearch = escapeWildcards(search);
       where['$or'] = [
@@ -355,20 +174,6 @@ export class UserService {
     const orderBy = {
       [sortBy || 'id']: sortDesc ? QueryOrder.DESC : QueryOrder.ASC,
     };
-
-    if (pageSize == -1) {
-      const [records, count] = await this.userIpRepository.findAndCount(where, {
-        orderBy,
-      });
-      return {
-        msg: '获取成功',
-        data: {
-          totalCount: count,
-          totalPages: 1,
-          records,
-        },
-      };
-    }
 
     const [records, count] = await this.userIpRepository.findAndCount(where, {
       orderBy,
@@ -386,38 +191,25 @@ export class UserService {
     };
   }
 
-  // （管理员接口）根据UID获取用户信息
-  async info_(uid: string) {
-    const r = await this.userRepository.findOne({ id: Number(uid) });
-    return {
-      msg: '获取成功',
-      data: r,
-    };
-  }
-
-  // 用户名格式验证
-  async validateUName(uname: string) {
-    // TODO: 判断禁止的用户名（待优化）
-    if (uname === 'admin')
-      throw new HttpException('禁止该用户名', HttpStatus.EXPECTATION_FAILED);
-
-    if (!/^[a-zA-Z0-9_-]{4,16}$/.test(uname))
-      throw new HttpException(
-        '用户名或密码不符合规范',
-        HttpStatus.EXPECTATION_FAILED,
-      );
-
-    return true;
-  }
-
-  // 生成APIKEY方法
-  createApiKey(length: number) {
-    let r = '';
-    const c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    const cL = c.length;
-    for (let i = 0; i < length; i++) {
-      r += c.charAt(Math.floor(Math.random() * cL));
+  protected async getOwnUser(uid?: number) {
+    if (typeof uid !== 'number') {
+      throw new HttpException('请先登录', HttpStatus.UNAUTHORIZED);
     }
-    return r;
+
+    const user = await this.userRepository.findOne({ id: uid });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
+  }
+
+  protected async generateApiKey() {    for (let attempt = 0; attempt < API_KEY_MAX_ATTEMPTS; attempt++) {
+      const apikey = randomString(API_KEY_LENGTH);
+      const existing = await this.userRepository.findOne({ apikey });
+      if (!existing) return apikey;
+    }
+
+    throw new HttpException(
+      '生成 APIKEY 失败，请重试',
+      HttpStatus.INTERNAL_SERVER_ERROR,
+    );
   }
 }

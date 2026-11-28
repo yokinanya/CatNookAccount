@@ -1,0 +1,13 @@
+.git
+.gitignore
+.gitattributes
+**/node_modules
+**/dist
+**/logs
+**/*.tsbuildinfo
+**/.env
+**/config.json
+ip-geo-service/data
+deploy/backend/config.json
+docs
+*.md

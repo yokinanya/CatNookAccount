@@ -1,6 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { AuthPasskeyService } from './auth.passkey.service';
+import { AuthMailService } from './auth.mail.service';
 import { MailerService } from 'src/services/mailer';
 
 describe('AuthController', () => {
@@ -11,6 +13,8 @@ describe('AuthController', () => {
       controllers: [AuthController],
       providers: [
         { provide: AuthService, useValue: {} },
+        { provide: AuthPasskeyService, useValue: {} },
+        { provide: AuthMailService, useValue: {} },
         { provide: MailerService, useValue: {} },
       ],
     }).compile();
