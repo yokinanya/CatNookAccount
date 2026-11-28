@@ -111,7 +111,16 @@ UPDATE "user" SET "emailVerified" = true WHERE "verifyToken" IS NULL;
 
 ## 启动服务
 
-镜像为多阶段构建，一次构建同时产出后端和前端静态文件：
+镜像已发布到 Docker Hub（`yokinanya/catnook-account`、`yokinanya/catnook-ip-geo-service`），可以直接拉取预构建镜像启动：
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+需要固定版本时在 `.env` 里把 `CATNOOK_ACCOUNT_IMAGE`、`CATNOOK_IP_GEO_IMAGE` 改成带版本标签的完整镜像名（例如 `yokinanya/catnook-account:1.0.0`）。
+
+也可以在本机从源码构建，一次构建同时产出后端和前端静态文件：
 
 ```bash
 docker compose up -d --build
@@ -190,6 +199,16 @@ curl https://account.example.com/api/oauth2/userinfo
 第一条应返回前端 `index.html`，`userinfo` 未携带 token 时返回认证错误是正常的，重点是请求能到后端并返回 JSON。
 
 ## 更新
+
+使用预构建镜像：
+
+```bash
+git pull
+docker compose pull
+docker compose up -d
+```
+
+从源码重新构建：
 
 ```bash
 git pull

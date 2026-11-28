@@ -3,6 +3,7 @@ name: catnook-account
 services:
   backend:
     container_name: catnook-backend
+    image: ${CATNOOK_ACCOUNT_IMAGE:-yokinanya/catnook-account:latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -23,6 +24,7 @@ services:
 
   ip-geo-service:
     container_name: catnook-ip-geo-service
+    image: ${CATNOOK_IP_GEO_IMAGE:-yokinanya/catnook-ip-geo-service:latest}
     build:
       context: ./ip-geo-service
     restart: unless-stopped
