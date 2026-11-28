@@ -36,6 +36,7 @@
   "smtpConfig": {
     "host": "smtp.example.com",
     "port": 465,
+    "from": "CatNook Account <no-reply@example.com>",
     "auth": {
       "user": "account@example.com",
       "pass": "CHANGE_ME"

@@ -27,7 +27,7 @@ export class MailerService {
 
   async send(mail: MailPayload) {
     await this.transporter.sendMail({
-      from: config.smtpConfig.auth.user,
+      from: config.smtpConfig.from || config.smtpConfig.auth.user,
       to: mail.to,
       subject: mail.subject,
       html: mail.html,

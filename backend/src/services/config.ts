@@ -51,6 +51,8 @@ const AppConfig = {
   smtpConfig: {
     host: '',
     port: 465,
+    // 发件人显示名与地址；留空时回退到 auth.user。
+    from: '',
     auth: {
       user: '',
       pass: '',

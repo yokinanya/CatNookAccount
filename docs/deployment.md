@@ -62,7 +62,7 @@ cp deploy/backend/config.example.json deploy/backend/config.json
 - `static.enabled`：是否由后端托管前端静态文件，生产环境保持 `true`；只跑 API 或本地对接 Vite dev server 时设为 `false`。启用时 `static.directory`（相对后端根目录，默认 `public`）下必须有 `index.html`，否则后端拒绝启动。
 - `oidc.privateJwk`：生产环境必须固定配置，生成方式见 [OIDC 配置说明](./oidc-config.md)。仅本地开发可设置 `oidc.allowEphemeralKey` 为 `true`。
 - `webAuthn.rpID` 和 `webAuthn.expectedOrigin`：填写公网域名和 HTTPS 源。
-- `smtpConfig`：填写发信账号。
+- `smtpConfig`：填写发信账号。`from` 为发件人显示名与地址（如 `CatNook Account <no-reply@example.com>`），留空时回退到 `auth.user`。
 
 配置文件必须存在，缺失时后端会直接报错并提示路径，可用环境变量 `CATNOOK_CONFIG_PATH` 指定其他位置。
 
