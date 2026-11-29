@@ -164,6 +164,8 @@ server {
 
 安全响应头、静态资源缓存策略和 SPA 回退都由后端负责，无需在 Nginx 侧重复配置。
 
+注意：不要在 Nginx 里为 `/favicon.ico`、`/robots.txt` 添加 `location =` 精确匹配（`nginxconfig.io` 生成的 `general.conf` 默认就带这两条），它们的优先级高于 `location /`，会让请求绕过反向代理直接返回 404，表现为浏览器标签页没有站点图标。
+
 ## 本地开发
 
 后端和前端分别启动，Vite dev server 监听 `127.0.0.1:1240`，并把 `/api`、`/.well-known` 代理到 `127.0.0.1:1239`：
