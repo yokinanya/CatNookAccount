@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import md5 from 'md5'
 import { useDisplay } from 'vuetify'
@@ -30,6 +30,29 @@ const menus = [
 
 const { isAdmin } = userStore()
 const { info } = storeToRefs(userStore())
+
+const AVATAR_BASE_URL = 'https://gravatar.yokina.moe/avatar'
+const GRAVATAR_PROFILE_URL = 'https://gravatar.com/profile'
+
+const avatarVersion = ref(0)
+const awaitingAvatarUpdate = ref(false)
+
+const avatarUrl = computed(
+  () => `${AVATAR_BASE_URL}/${md5(info.value?.email || '')}?s=300&r=R&d=&v=${avatarVersion.value}`
+)
+
+const openGravatarProfile = () => (awaitingAvatarUpdate.value = true)
+
+// 从 Gravatar 改完头像回到本页时，换一个 v 让缓存失效
+const refreshAvatarOnReturn = () => {
+  if (!awaitingAvatarUpdate.value || document.visibilityState !== 'visible') return
+  awaitingAvatarUpdate.value = false
+  avatarVersion.value = Date.now()
+}
+
+onMounted(() => window.addEventListener('focus', refreshAvatarOnReturn))
+onUnmounted(() => window.removeEventListener('focus', refreshAvatarOnReturn))
+
 const { openConfirmDialog, progressLinear } = indexStore()
 const { logout } = useAuth()
 
@@ -73,10 +96,22 @@ const toLogout = async () => {
             :style="{ background: xs ? 'unset' : 'rgb(var(--v-theme-surface))' }"
           >
             <v-card-text class="text-center">
-              <v-avatar
-                :image="`https://gravatar.loli.net/avatar/${md5(info?.email || '')}?s=300&r=R&d=`"
-                :size="xs ? '100' : '80%'"
-              ></v-avatar>
+              <div class="avatar-wrap">
+                <v-avatar :image="avatarUrl" :size="xs ? '100' : '80%'"></v-avatar>
+                <v-btn
+                  class="avatar-edit"
+                  icon="mdi-pencil"
+                  color="primary"
+                  variant="flat"
+                  size="x-small"
+                  :href="GRAVATAR_PROFILE_URL"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="更换头像（前往 Gravatar）"
+                  title="更换头像（前往 Gravatar）"
+                  @click="openGravatarProfile"
+                ></v-btn>
+              </div>
               <v-btn
                 v-if="isAdmin() && xs"
                 variant="text"
@@ -160,3 +195,29 @@ const toLogout = async () => {
     </v-col>
   </v-row>
 </template>
+
+<style scoped>
+.avatar-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.avatar-edit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.avatar-wrap:hover .avatar-edit,
+.avatar-wrap:focus-within .avatar-edit {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .avatar-edit {
+    opacity: 1;
+  }
+}
+</style>

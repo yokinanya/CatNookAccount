@@ -222,7 +222,7 @@ onUnmounted(() => emit('reset'))
 
               <template v-slot:append>
                 <v-avatar
-                  :image="`https://gravatar.loli.net/avatar/${md5(formData.email)}?s=100&r=R&d=`"
+                  :image="`https://gravatar.yokina.moe/avatar/${md5(formData.email)}?s=100&r=R&d=`"
                 ></v-avatar>
               </template>
             </v-list-item>
