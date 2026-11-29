@@ -96,8 +96,8 @@ const toLogout = async () => {
             :style="{ background: xs ? 'unset' : 'rgb(var(--v-theme-surface))' }"
           >
             <v-card-text class="text-center">
-              <div class="avatar-wrap">
-                <v-avatar :image="avatarUrl" :size="xs ? '100' : '80%'"></v-avatar>
+              <div class="avatar-wrap" :style="{ width: xs ? '100px' : '80%' }">
+                <v-avatar :image="avatarUrl" size="100%"></v-avatar>
                 <v-btn
                   class="avatar-edit"
                   icon="mdi-pencil"
@@ -200,6 +200,7 @@ const toLogout = async () => {
 .avatar-wrap {
   position: relative;
   display: inline-block;
+  aspect-ratio: 1;
 }
 
 .avatar-edit {
