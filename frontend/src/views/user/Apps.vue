@@ -28,6 +28,10 @@ const fallbackProviderMetadata = (): OidcProviderMetadata => ({
 
 const providerMetadata = ref<OidcProviderMetadata>(fallbackProviderMetadata())
 const providerEndpoints = computed(() => [
+  {
+    label: 'OpenID 连接自动发现 URL',
+    value: `${providerMetadata.value.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`
+  },
   { label: '身份验证 URL', value: providerMetadata.value.authorization_endpoint },
   { label: '令牌 URL', value: providerMetadata.value.token_endpoint },
   { label: '证书 URL', value: providerMetadata.value.jwks_uri }
